@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<!-- =====================================================================
+     BananOS demo — prototipo solo frontend (datos de ejemplo, sin backend)
+     Estructura del proyecto:
+       index.html      → metadatos, fuente y marcado (login, app, panel lateral)
+       css/styles.css  → todos los estilos
+       js/data.js      → datos de ejemplo (roles, pantallas, canales, pedidos…)
+       js/app.js       → lógica de la interfaz (importa los datos de data.js)
+     ===================================================================== -->
+
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BananOS demo</title>
+
+<!-- Fuente Schibsted Grotesk desde Google Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<!-- Estilos -->
+<link rel="stylesheet" href="css/styles.css">
+
+</head>
+
+
+<body>
+
+<!-- =====================================================================
+     PANTALLA DE LOGIN
+     Visible al inicio. Se oculta al entrar y se muestra de nuevo al salir.
+     ===================================================================== -->
+<section id="login">
+
+  <!-- Columna izquierda: marca, mensaje y dibujo decorativo -->
+  <div class="lg-art">
+    <div class="logo"><i>B</i>BananOS</div>
+
+    <div>
+      <h1>Todos los pedidos de Dusal Unificados</h1>
+      <p>Portal, correo y WhatsApp llegan a una bandeja única. El jefe de patio confirma desde la tablet y la hoja de ruta sale lista para las 7:00.</p>
+    </div>
+
+    <!-- Ilustración de bananas (puramente decorativa) -->
+    <svg viewBox="0 0 400 260" aria-hidden="true">
+      <g fill="none" stroke-linecap="round">
+        <path d="M70 230 C 120 90, 300 40, 380 70" stroke="#2f6b2a" stroke-width="10"/>
+        <path d="M60 210 C 150 230, 290 190, 360 110 C 330 190, 210 250, 80 240 Z" fill="#ffe27a" stroke="#1c1a05" stroke-width="4"/>
+        <path d="M110 180 C 180 220, 300 180, 340 130 C 330 190, 220 230, 120 210 Z" fill="#ffd23a" stroke="#1c1a05" stroke-width="4"/>
+        <path d="M150 150 C 210 180, 300 150, 330 100 C 330 160, 240 200, 160 180 Z" fill="#f0b700" stroke="#1c1a05" stroke-width="4"/>
+        <path d="M356 108 l14 -14" stroke="#1c1a05" stroke-width="8"/>
+      </g>
+    </svg>
+  </div>
+
+  <!-- Columna derecha: formulario de ingreso -->
+  <form class="lg-form" id="lgForm">
+    <h2>Ingresar</h2>
+
+    <!-- Tarjetas de rol: las rellena el JS (drawRoles) -->
+    <div id="roles" class="roles"></div>
+
+    <!-- El usuario se autocompleta según el rol elegido -->
+    <label class="f">Usuario<input id="lgUser" type="text" value="" autocomplete="username"></label>
+    <label class="f">Contraseña<input id="lgPass" type="password" value="demo1234" autocomplete="current-password"></label>
+
+    <button class="btn" type="submit">Entrar</button>
+    <p class="note">  </p>
+  </form>
+
+</section>
+
+
+<!-- =====================================================================
+     APP PRINCIPAL
+     Oculta hasta iniciar sesión.
+     ===================================================================== -->
+<section id="app" hidden>
+
+  <!-- Barra superior: logo, pestañas (las dibuja el JS según el rol) y usuario -->
+  <header class="top pad">
+    <div class="logo"><i>B</i>BananOS</div>
+    <nav class="tabs" id="tabs"></nav>
+    <div class="who">
+      <span id="whoName"></span>
+      <button id="logout" type="button">Salir</button>
+    </div>
+  </header>
+
+  <!-- Contenido de la pantalla activa (bandeja, stock, rutas, etc.) -->
+  <main class="pad" id="view"></main>
+
+</section>
+
+
+<!-- =====================================================================
+     PANEL LATERAL DE DETALLE DE PEDIDO
+     scrim = fondo oscuro; drawer = panel. Ambos se muestran al abrir un pedido.
+     ===================================================================== -->
+<div class="scrim" id="scrim" hidden></div>
+<aside class="dr" id="drawer" hidden aria-modal="true" role="dialog"></aside>
+
+
+<!-- =====================================================================
+     LÓGICA: datos de ejemplo (data.js) y comportamiento de la interfaz (app.js)
+     ===================================================================== -->
+<script type="module" src="js/app.js"></script>
+
+</body>
+</html>
