@@ -32,11 +32,12 @@ let mem=leer();
 // Stock guardado de una fecha (copia) o null si no hay.
 function getStock(fecha){const r=mem[fecha];return r?JSON.parse(JSON.stringify(r)):null}
 
-// Asignado por clave: suma de ítems de pedidos con esa fecha de entrega y st ≠ 'Despachado'.
+// Asignado por clave: suma de ítems de pedidos con esa fecha de entrega que no están anulados.
+// Los despachados SÍ cuentan: esa fruta ya salió y no vuelve a quedar disponible.
 // Devuelve { <clave>: {cant, ids:[id pedido…]} }.
 function asignado(fecha){
  const a={};
- O.filter(o=>o.fecha===fecha&&o.st!=='Despachado').forEach(o=>o.it.forEach(([f,g,n])=>{
+ O.filter(o=>o.fecha===fecha&&o.st!=='Anulado').forEach(o=>o.it.forEach(([f,g,n])=>{
   const x=a[claveStock(f,g)]||(a[claveStock(f,g)]={cant:0,ids:[]});x.cant+=n;if(!x.ids.includes(o.id))x.ids.push(o.id)}));
  return a;
 }

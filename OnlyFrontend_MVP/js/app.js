@@ -2,12 +2,13 @@
 // LOGICA DE LA INTERFAZ
 // Importa los datos de ejemplo desde data.js y el reloj desde src/api/clock.js
 // =====================================================================
-import { ROLES, SCREENS, GENERADOR_BASE, EMISOR_ADENDA, DESPACHADOR, CH, ST, FAM, CLI, RUTAS, CHOFERES, O, HIST, prod, unidad, medida, rutaDe, histDe } from './data.js';
+import { ROLES, SCREENS, GENERADOR_BASE, EMISOR_ADENDA, DESPACHADOR, CH, ST, FAM, CLI, RUTAS, CHOFERES, O, HIST, SIM_PORTAL, prod, unidad, medida, rutaDe, histDe } from './data.js';
 import { DEMO_HOY, DEMO_MANANA, DEMO_PASADO, getToday, getNow, getNowMinutes, pastCutoff, setNow, setToday, tomorrow, yesterday } from '../src/api/clock.js';
 import { nombreStock, unidadStock, filasStock, getStock, saveStock, asignado, diffStock, resetStock, arrastre } from '../src/api/stock.js';
 import { cfDe, verificar, planConfirmarTodo } from '../src/api/confirmar.js';
 import { PC_TXT, postCorte, getAsig, setChofer, choferDe, moverPedido, resetAsig } from '../src/api/rutas.js';
-import { SALIDA_MIN, getHoja, armarHoja, pendientes, vigente, cambiosPendientes, despachable, generarBase, emitirAdenda, despachar, resetHojas } from '../src/api/hoja.js';
+import { SALIDA_MIN, getHoja, armarHoja, pendientes, vigente, cambiosPendientes, despachable, generarBase, emitirAdenda, despachar, deshacerDespacho, resetHojas } from '../src/api/hoja.js';
+import { activo, esDuplicado, limpiarDuplicados, anular, reprogramar, estadoTrasEdicion } from '../src/api/pedidos.js';
 
 // --- Estado de la interfaz -------------------------------------------
 let S={role:'asis',f:{ch:'todos',st:'todos',ru:'todas',q:'',flag:''},fecha:DEMO_MANANA};
@@ -90,8 +91,10 @@ addEventListener('hashchange',()=>{if(!$('app').hidden)route()});
 // =====================================================================
 function bandeja(){
  const dia=S.fecha;
- const list=O.filter(o=>o.fecha===dia);
- // total por (familia,grado) presentes en el día, con su unidad (caja/bandeja)
+ // quita marcas de duplicado que ya no aplican (anulado, despachado o ya no coinciden)
+ if(limpiarDuplicados())saveOrders();
+ // los anulados se listan en la tabla pero no suman en el resumen
+ const todos=O.filter(o=>o.fecha===dia),list=todos.filter(o=>o.st!=='Anulado'),nAnu=todos.length-list.length;
  // resumen fijo: plátano total (extra + granel + dedos), piña por calibre y barraganete
  const sumF=fn=>list.reduce((a,o)=>a+o.it.reduce((b,[f,g,n])=>b+(fn(f,g)?n:0),0),0);
  const prodStats=[['Plátano total',sumF(f=>['pex','pgr','ded'].includes(f)),'cajas'],
@@ -100,7 +103,7 @@ function bandeja(){
  const totCant=list.reduce((a,o)=>a+tot(o),0);
  const now=getNow();
  $('view').innerHTML=`
- <div class="head"><div><h1>Bandeja de pedidos</h1><p>Entrega ${esc(fechaLabel(dia))} · ${list.length} pedidos · ${totCant} cajas/bandejas</p></div>
+ <div class="head"><div><h1>Bandeja de pedidos</h1><p>Entrega ${esc(fechaLabel(dia))} · ${list.length} pedidos · ${totCant} cajas/bandejas${nAnu?` · ${nAnu} ${nAnu===1?'anulado':'anulados'}`:''}</p></div>
  <div class="daynav" id="daynav">${DIAS.map(d=>`<button class="chip" data-d="${d.iso}" aria-pressed="${d.iso===dia}">${esc(d.label)}</button>`).join('')}</div></div>
 
  <div class="stats">
@@ -170,7 +173,7 @@ function onAcuerdo(o){
 function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
  // Regla de edición
  let editHTML='';
- if(o.st==='Despachado'){editHTML='';}                 // Despachado: sin botón
+ if(!activo(o)){editHTML='';}                          // Despachado o Anulado: sin botón
  else if(pastCutoff()){editHTML=`<p class="flag t" style="margin-top:12px">Pasado el corte: los cambios se gestionan como adenda.</p>`;}
  else{editHTML=`<button class="btn" id="drEdit" style="margin-top:12px">Editar pedido</button>`;}
  $('drawer').innerHTML=`<button class="x" id="drX" aria-label="Cerrar">×</button>
@@ -184,10 +187,37 @@ function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
  <div class="scroll"><table><thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Kg / unidades</th></tr></thead><tbody>${o.it.map(i=>`<tr><td>${esc(prod(i[0],i[1]))}</td><td class="num">${i[2]} ${esc(unidad(i[0],i[1],i[2]))}</td><td class="num">${esc(medida(i[0],i[1],i[2]).txt)}</td></tr>`).join('')}</tbody></table></div>
  <dl class="kv"><dt>Estado</dt><dd style="color:${ST[o.st]}">${o.st}</dd><dt>Ruta</dt><dd>${esc(o.ru)} · ${esc((choferDe(o.fecha,o.ru)||{nombre:'sin chofer'}).nombre)}</dd><dt>Entrega</dt><dd>${esc(fechaLabel(o.fecha))}</dd>${o.obs?`<dt>Observación</dt><dd>${esc(o.obs)}</dd>`:''}</dl>
  ${editHTML}
+ ${accionesHTML(o)}
  <h3>Historial</h3><ul class="hist">${h.map(x=>`<li><time>${x[0]}</time><span>${esc(x[1])} <span class="note">· ${esc(x[2])}</span></span></li>`).join('')}</ul>`;
  $('drawer').hidden=false;$('scrim').hidden=false;$('drX').onclick=closeDr;
  if($('drEdit'))$('drEdit').onclick=()=>{closeDr();draft=orderToDraft(o);location.hash='nuevo'};
  if($('drAcu'))$('drAcu').onclick=()=>onAcuerdo(o);
+ $('drawer').querySelectorAll('[data-rep]').forEach(b=>b.onclick=()=>onReprogramar(o,b.dataset.rep));
+ if($('drAnu'))$('drAnu').onclick=()=>onAnular(o);
+}
+
+// Reprogramar (día anterior / siguiente) y anular: solo pedidos activos (ni despachados ni anulados).
+function accionesHTML(o){
+ if(!activo(o))return '';
+ const seq=DIAS.map(d=>d.iso),i=seq.indexOf(o.fecha),prev=seq[i-1],next=seq[i+1];
+ return `<div class="formbtns" style="margin-top:12px">
+  ${prev?`<button type="button" class="chip" data-rep="${esc(prev)}">← Reprogramar al ${esc(diaCorto(prev))}</button>`:''}
+  ${next?`<button type="button" class="chip" data-rep="${esc(next)}">Reprogramar al ${esc(diaCorto(next))} →</button>`:''}
+  <button type="button" class="chip" id="drAnu" style="color:var(--red)">Anular pedido</button></div>`;
+}
+// Después de un cambio desde el drawer: limpia duplicados, guarda, repinta la Bandeja y reabre el pedido.
+function trasCambio(o,msg){limpiarDuplicados();saveOrders();toast(msg);bandeja();openOrder(o.id)}
+function onReprogramar(o,fecha){
+ openMotivo(`Reprogramar pedido #${o.id}`,`<p style="margin-top:0">${esc(o.cli)}: ${esc(diaCorto(o.fecha))} → <b>${esc(diaCorto(fecha))}</b></p>
+  <p class="note">El pedido vuelve a “Recibido” en el nuevo día y se debe confirmar de nuevo.</p>`,'Reprogramar',m=>{
+  const r=reprogramar(o.id,fecha,ROLES[S.role].person,m);if(!r.ok){toast(r.error);return}
+  trasCambio(o,`Pedido #${o.id} reprogramado al ${diaCorto(fecha)}`)});
+}
+function onAnular(o){
+ openMotivo(`Anular pedido #${o.id}`,`<p style="margin-top:0">${esc(o.cli)} · ${esc(diaCorto(o.fecha))}</p>
+  <p class="note">El pedido queda “Anulado”: no se confirma, no usa stock y no entra en la hoja de ruta.</p>`,'Anular pedido',m=>{
+  const r=anular(o.id,ROLES[S.role].person,m);if(!r.ok){toast(r.error);return}
+  trasCambio(o,`Pedido #${o.id} anulado`)});
 }
 function closeDr(){$('drawer').hidden=true;$('scrim').hidden=true}
 $('scrim').onclick=closeDr;addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('modal')||$('modal').hidden)closeDr()}});
@@ -299,8 +329,9 @@ const validItems=it=>it.filter(i=>Number.isInteger(i[2])&&i[2]>0);
 // Busca duplicado (RN-11): otro pedido, mismo cliente+fecha, que comparta
 // al menos un (familia,grado) con el borrador. Devuelve el id o null.
 function findDuplicate(d){
- const keys=new Set(validItems(d.it).map(i=>i[0]+'|'+i[1]));
- const dup=O.find(o=>o.id!==d.id&&o.cli===d.cli&&o.fecha===d.fecha&&o.st!=='Despachado'&&o.it.some(i=>keys.has(i[0]+'|'+i[1])));
+ // misma regla que limpiarDuplicados (pedidos.js): no cuentan despachados ni anulados
+ const b={id:d.id,cli:d.cli,fecha:d.fecha,it:validItems(d.it),st:'Recibido'};
+ const dup=O.find(o=>esDuplicado(b,o));
  return dup?dup.id:null;
 }
 
@@ -383,7 +414,9 @@ function onSaveClick(){
   `<table class="difftbl"><thead><tr><th>Campo</th><th>Antes</th><th>Después</th></tr></thead><tbody>${lines.map(l=>`<tr><td>${esc(l[0])}</td><td class="mut">${esc(l[1])}</td><td><b>${esc(l[2])}</b></td></tr>`).join('')}</tbody></table>
    ${d.id!=null?`<p class="note">Motivo: ${esc(d.motivo)}</p>`:''}
    ${isLate(d)?`<p class="flag t">Se marcará como “Tardío · adenda”.</p>`:''}
-   ${editing&&d.st==='Confirmado'?`<p class="note">El pedido estaba Confirmado; volverá a “Recibido” para revisión del jefe de patio.</p>`:''}`,
+   ${(()=>{if(!editing)return '';const st2=estadoTrasEdicion(d._orig.it,validItems(d.it),d.st);if(st2===d.st)return '';
+    const por=st2==='Modificado'?'cambió el tipo de producto':st2==='Con faltante'?'queda con menos cantidad que la pedida':'vuelve a revisión del jefe de patio';
+    return `<p class="note">El pedido pasará de “${esc(d.st)}” a “<b style="color:${ST[st2]}">${esc(st2)}</b>”: ${esc(por)}.</p>`})()}`,
   'Confirmar',()=>commitSave());
 }
 
@@ -396,16 +429,18 @@ function commitSave(){
   const lines=diffLines(d);
   // la ruta solo vuelve a la del cliente si cambia el cliente (no deshace una reasignación de CU-10)
   if(o.cli!==d.cli)o.ru=rutaDe(d.cli)||o.ru;
-  o.cli=d.cli;o.fecha=d.fecha;o.it=vi;o.obs=d.obs;
-  // Confirmado → Recibido al editar antes del corte
-  if(o.st==='Confirmado')o.st='Recibido';
+  // estado tras la edición: otro tipo de producto → Modificado; menos cantidad → Con faltante;
+  // si no, Confirmado → Recibido (pedidos.js)
+  const st2=estadoTrasEdicion(o.it,vi,o.st),st1=o.st;
+  o.cli=d.cli;o.fecha=d.fecha;o.it=vi;o.obs=d.obs;o.st=st2;
   // las cantidades confirmadas (CU-06) ya no corresponden a las líneas editadas
   delete o.cf;
   // historial
-  const h=HIST[o.id]||(HIST[o.id]=[]);
-  lines.forEach(l=>h.unshift([now,`${l[0]}: ${l[1]} → ${l[2]}`,ROLES[S.role].person+(d.motivo?` · ${d.motivo}`:'')]));
+  const h=HIST[o.id]||(HIST[o.id]=histDe(o)),quien=ROLES[S.role].person+(d.motivo?` · ${d.motivo}`:'');
+  lines.forEach(l=>h.unshift([now,`${l[0]}: ${l[1]} → ${l[2]}`,quien]));
+  if(st2!==st1)h.unshift([now,`Estado: ${st1} → ${st2}`,quien]);
   o._hist=HIST[o.id];
-  saveOrders();
+  limpiarDuplicados();saveOrders();
   draft=null;location.hash='bandeja';setTimeout(()=>{toast(`Pedido #${o.id} actualizado`);openOrder(o.id)},0);
  }else{
   const id=nextId();
@@ -529,7 +564,7 @@ function onStockSave(){
 const CF_PEND=['Recibido','Con faltante','Modificado'];
 const ruNum=r=>parseInt(String(r).replace(/\D/g,''),10)||0;
 // Pedidos del día (sin Despachados), ordenados por ruta y N°.
-const cfDia=f=>O.filter(o=>o.fecha===f&&o.st!=='Despachado').sort((a,b)=>ruNum(a.ru)-ruNum(b.ru)||a.id-b.id);
+const cfDia=f=>O.filter(o=>o.fecha===f&&activo(o)).sort((a,b)=>ruNum(a.ru)-ruNum(b.ru)||a.id-b.id);
 // Texto del input → entero; inválido = NaN.
 const cfNum=s=>/^\d+$/.test(String(s))?parseInt(s,10):NaN;
 const cfConf=o=>(cfs.v[o.id]||(cfs.v[o.id]=cfDe(o).map(String))).map(cfNum);
@@ -549,7 +584,7 @@ function cfCheckFalta(o){
 
 function confirmar(){
  if(!cfs)cfs={fecha:tomorrow(getToday()),fil:'pend',sel:null,v:{}};
- const sel=O.find(o=>o.id===cfs.sel&&o.fecha===cfs.fecha&&o.st!=='Despachado');if(!sel)cfs.sel=null;else cfCheckFalta(sel);
+ const sel=O.find(o=>o.id===cfs.sel&&o.fecha===cfs.fecha&&activo(o));if(!sel)cfs.sel=null;else cfCheckFalta(sel);
  const dia=cfDia(cfs.fecha),nPend=dia.filter(o=>CF_PEND.includes(o.st)).length,nConf=dia.filter(o=>o.st==='Confirmado').length,nFalt=dia.filter(o=>o.st==='Con faltante').length;
  const L=dia.filter(o=>cfs.fil==='todos'||(cfs.fil==='conf'?o.st==='Confirmado':CF_PEND.includes(o.st)));
  const rutas=[...new Set(L.map(o=>o.ru))];
@@ -683,7 +718,7 @@ function ruTot(L){let n=0,kg=0,u=0;L.forEach(o=>{const c=cfDe(o);o.it.forEach(([
 
 function rutas(){
  if(!rs)rs={fecha:tomorrow(getToday()),err:null};
- const f=rs.fecha,dia=O.filter(o=>o.fecha===f&&o.st!=='Despachado'),asig=getAsig(f),pc=postCorte(f),err=rs.err;rs.err=null;
+ const f=rs.fecha,dia=O.filter(o=>o.fecha===f&&activo(o)),asig=getAsig(f),pc=postCorte(f),err=rs.err;rs.err=null;
  const usado={};Object.entries(asig).forEach(([r,c])=>usado[c]=r);
  const conCh=RUTAS.filter(r=>asig[r.id]).length,nConf=dia.filter(o=>o.st==='Confirmado').length,nPend=dia.length-nConf;
  const sinCh=RUTAS.filter(r=>!asig[r.id]&&dia.some(o=>o.ru===r.id)),fmt=x=>x.toLocaleString('es-CL');
@@ -719,7 +754,7 @@ function onChofer(ruta,chId){
  const f=rs.fecha,r=setChofer(f,ruta,chId);
  if(!r.ok){rs.err={ruta,msg:r.error};rutas();return}
  const nom=id=>(CHOFERES.find(c=>c.id===id)||{nombre:'sin chofer'}).nombre,pc=postCorte(f);
- O.filter(o=>o.fecha===f&&o.ru===ruta&&o.st!=='Despachado').forEach(o=>{if(pc)o.postCorte=1;hpush(o,`Chofer ${ruta}: ${nom(r.antes)} → ${nom(chId)}${pc?' · '+PC_TXT:''}`)});
+ O.filter(o=>o.fecha===f&&o.ru===ruta&&activo(o)).forEach(o=>{if(pc)o.postCorte=1;hpush(o,`Chofer ${ruta}: ${nom(r.antes)} → ${nom(chId)}${pc?' · '+PC_TXT:''}`)});
  saveOrders();toast(chId?`${nom(chId)} asignado a ${ruta}`:`${ruta} queda sin chofer`);rutas();
 }
 
@@ -746,6 +781,8 @@ function onMover(id){
 const totTxt=t=>`${t.n.toLocaleString('es-CL')} cajas/bandejas${t.kg?` · ${t.kg.toLocaleString('es-CL')} kg`:''}${t.u?` · ${t.u.toLocaleString('es-CL')} u piña`:''}`;
 // ¿Se muestra el botón Despachado de este pedido en esta ruta? (rol + regla de hoja.js)
 const hjPuede=(o,r,vig)=>S.role===DESPACHADOR&&despachable(o)&&vig[o.id]&&vig[o.id].ruta===r;
+// Botón "Deshacer" de un despacho: solo el despachador, el mismo día del despacho.
+const hjUndo=o=>S.role===DESPACHADOR&&o&&o.st==='Despachado'&&o.fecha===getToday()?` <button type="button" class="chip hjUndo" data-id="${o.id}">Deshacer</button>`:'';
 
 function hoja(){
  if(!hs)hs={fecha:tomorrow(getToday()),sel:null};
@@ -780,6 +817,7 @@ function hoja(){
  if($('hjAd'))$('hjAd').onclick=onAdenda;
  if($('hjDespAll'))$('hjDespAll').onclick=onDespacharRuta;
  $('hjDoc').querySelectorAll('.hjDesp').forEach(b=>b.onclick=()=>onDespachar(+b.dataset.id));
+ $('hjDoc').querySelectorAll('.hjUndo').forEach(b=>b.onclick=()=>onDeshacer(+b.dataset.id));
 }
 
 // "Hoja" de una ruta con aspecto de documento: vista previa (sin base) o snapshot de la base + adendas.
@@ -794,7 +832,7 @@ function hjDocHTML(f,H,r,prev,vig){
   <td class="prod wide" data-l="Productos">${p.it.map(i=>esc(prod(i[0],i[1]))).join('<br>')}</td>
   <td class="num" data-l="Cant. confirmada">${p.it.map((i,k)=>`${p.cf[k]} ${esc(unidad(i[0],i[1],p.cf[k]))}`).join('<br>')}</td>
   <td data-l="Estado"><span class="st" style="color:${ST[st]}">${esc(st)}</span></td>
-  <td class="r" data-l="Despacho">${hjPuede(o,r,vig)?`<button type="button" class="chip hjDesp" data-id="${p.id}">Despachado</button>`:st==='Despachado'?'<span class="note">Despachado</span>':'—'}</td></tr>`};
+  <td class="r" data-l="Despacho">${hjPuede(o,r,vig)?`<button type="button" class="chip hjDesp" data-id="${p.id}">Despachado</button>`:st==='Despachado'?`<span class="note">Despachado</span>${hjUndo(o)}`:'—'}</td></tr>`};
  return `<div class="hjdhead"><div>
   <span class="note">${H?`Versión base · ${esc(H.base.hr)} · ${esc(H.base.autor)}`:`Vista previa${pastCutoff()?'':' · Disponible desde las 16:30'}`}</span>
   <h2>${esc(r)} · ${esc(ru.zona)}</h2>
@@ -804,7 +842,8 @@ function hjDocHTML(f,H,r,prev,vig){
  <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Cliente</th><th>Productos</th><th class="num">Cant. confirmada</th><th>Estado</th><th>Despacho</th></tr></thead>
  <tbody>${hb.pedidos.length?hb.pedidos.map(row).join(''):`<tr><td colspan="6" class="empty">${ch?'Sin pedidos confirmados en esta ruta.':'Ruta sin chofer: no genera hoja de ruta.'}</td></tr>`}</tbody></table></div>
  ${H?`<h3>Adendas de esta ruta</h3>${ads.length?ads.map(a=>`<div class="hjad"><b>Adenda N°${a.n}</b> <span class="note">${esc(a.hr)} · ${esc(a.autor)}</span><ul>${a.cambios.map(c=>{const o=O.find(x=>x.id===c.id);
-   return `<li>${esc(c.texto)}${(c.tipo==='alta'||c.tipo==='mov')&&c.ruta===r&&hjPuede(o,r,vig)?` <button type="button" class="chip hjDesp" data-id="${c.id}">Despachado</button>`:''}</li>`}).join('')}</ul></div>`).join(''):'<p class="note">Sin adendas para esta ruta.</p>'}`:''}`;
+   const nueva=(c.tipo==='alta'||c.tipo==='mov')&&c.ruta===r;
+   return `<li>${esc(c.texto)}${nueva&&hjPuede(o,r,vig)?` <button type="button" class="chip hjDesp" data-id="${c.id}">Despachado</button>`:nueva&&o&&o.st==='Despachado'?hjUndo(o):''}</li>`}).join('')}</ul></div>`).join(''):'<p class="note">Sin adendas para esta ruta.</p>'}`:''}`;
 }
 
 // CU-11: generar la versión base (modal con resumen por ruta).
@@ -834,14 +873,22 @@ function onDespachar(id){
  const o=O.find(x=>x.id===id);if(!o||!despachable(o))return;
  openModal(`Despachar pedido #${o.id}`,`<p style="margin-top:0">${esc(o.cli)} · ${esc(o.ru)}</p><p class="note">Queda registrado como Despachado a las ${esc(getNow())}.</p>`,
   'Despachado',()=>{const r=despachar(o.id,ROLES[S.role].person);if(!r.ok){toast(r.error);return}
-   saveOrders();toast(`Pedido #${o.id} despachado`);hoja()});
+   limpiarDuplicados();saveOrders();toast(`Pedido #${o.id} despachado`);hoja()});
+}
+
+// Deshacer un despacho marcado por error (mismo día, con motivo): vuelve a 'Confirmado'.
+function onDeshacer(id){
+ const o=O.find(x=>x.id===id);if(!o||o.st!=='Despachado')return;
+ openMotivo(`Deshacer despacho · pedido #${o.id}`,`<p style="margin-top:0">${esc(o.cli)} · ${esc(o.ru)}</p><p class="note">El pedido vuelve a “Confirmado” y se puede despachar de nuevo.</p>`,
+  'Deshacer despacho',m=>{const r=deshacerDespacho(o.id,ROLES[S.role].person,m);if(!r.ok){toast(r.error);return}
+   saveOrders();toast(`Despacho de #${o.id} deshecho`);hoja()});
 }
 
 // CU-14: despachar todos los confirmados de la ruta seleccionada (un solo modal).
 function onDespacharRuta(){
  const r=hs.sel,vig=vigente(hs.fecha),L=O.filter(o=>hjPuede(o,r,vig)).sort((a,b)=>a.id-b.id);if(!L.length)return;
  openModal(`Despachar ${r} completa`,`<p style="margin-top:0">Se marcarán como Despachado ${L.length} ${L.length===1?'pedido':'pedidos'}: ${esc(L.map(o=>'#'+o.id).join(', '))}.</p><p class="note">Hora de registro: ${esc(getNow())}.</p>`,
-  'Despachar ruta',()=>{L.forEach(o=>despachar(o.id,ROLES[S.role].person));saveOrders();
+  'Despachar ruta',()=>{L.forEach(o=>despachar(o.id,ROLES[S.role].person));limpiarDuplicados();saveOrders();
    toast(`${r}: ${L.length} ${L.length===1?'pedido despachado':'pedidos despachados'}`);hoja()});
 }
 
@@ -859,6 +906,13 @@ function openModal(title,bodyHTML,okLabel,onOk){
  m.onclick=e=>{if(e.target===m)closeModal()};
 }
 function closeModal(){const m=$('modal');if(m)m.hidden=true}
+// Modal con motivo obligatorio: el botón queda deshabilitado hasta escribirlo; onOk recibe el motivo.
+function openMotivo(title,bodyHTML,okLabel,onOk){
+ openModal(title,`${bodyHTML}<label class="f">Motivo <span style="color:var(--red)">*</span><input id="mtMot" placeholder="Por qué se hace el cambio"></label>`,
+  okLabel,()=>{const m=$('mtMot').value.trim();if(m)onOk(m)});
+ const ok=$('mdOk'),sync=()=>{const v=!!$('mtMot').value.trim();ok.disabled=!v;ok.style.opacity=v?'':'.5'};
+ $('mtMot').oninput=sync;sync();$('mtMot').focus();
+}
 
 // =====================================================================
 // AVISO (toast) + SELECTOR DE HORA DEL MODO DEMO
@@ -870,6 +924,22 @@ function toast(msg){
  toast._t=setTimeout(()=>{t.hidden=true},3200);
 }
 
+// Simulación de ingreso por portal: agrega los 6 pedidos de SIM_PORTAL (3 mañana, 3 pasado) con la
+// hora de la demo y una OC aleatoria de 10 dígitos. Se puede hacer una vez (hasta Reiniciar datos).
+// Si se simula después del corte, los pedidos para mañana quedan "Tardío · adenda".
+function simularPortal(){
+ if(O.some(o=>o.sim))return 0;
+ const hr=getNow(),oc10=()=>String(Math.floor(1e9+Math.random()*9e9));
+ SIM_PORTAL.forEach(s=>{const id=nextId(),oc=oc10(),it=s.it.map(i=>[...i]),d={id:null,cli:s.cli,fecha:s.fecha,it};
+  const o={id,cli:s.cli,ch:'portal',oc,hr,fecha:s.fecha,st:'Recibido',ru:rutaDe(s.cli),it,sim:1,
+   raw:`Archivo: portal_OC_${oc}.xlsx (formato ${s.fmt})\nN° OC: ${oc}\n${it.map(([f,g,n])=>`${prod(f,g)} · ${n} ${unidad(f,g,n)}`).join('\n')}`};
+  if(isLate(d))o.late=1;
+  const dup=findDuplicate(d);if(dup)o.dup=dup;
+  HIST[id]=o._hist=[[hr,`Importado desde portal (formato ${s.fmt})`,'Sistema']];
+  O.push(o)});
+ saveOrders();return SIM_PORTAL.length;
+}
+
 // Barra de simulación de hora: visible solo dentro de la app (después del login).
 // Se crea al entrar por primera vez; al salir se oculta y al volver a entrar se muestra.
 function mountDemoClock(){
@@ -879,11 +949,15 @@ function mountDemoClock(){
   <select id="dcDay" aria-label="Día simulado">${DIAS.map(d=>`<option value="${d.iso}" ${d.iso===getToday()?'selected':''}>${esc(DIA_NOM[d.iso])}</option>`).join('')}</select>
   <input id="dcTime" type="time" value="${getNow()}">
   <span class="note" id="dcState"></span>
-  <button class="chip" id="dcReset" style="margin-left:auto">Reiniciar datos</button>`;
+  <button class="chip" id="dcPortal" style="margin-left:auto">Simulación ingreso portal</button>
+  <button class="chip" id="dcReset">Reiniciar datos</button>`;
  document.body.appendChild(bar);
  const refresh=()=>{$('dcState').textContent=pastCutoff()?'pasado el corte (16:30)':'antes del corte (16:30)';};
  $('dcTime').onchange=e=>{setNow(e.target.value);refresh();if(!$('app').hidden)route()};
  $('dcDay').onchange=e=>{setToday(e.target.value);refresh();if(!$('app').hidden)route()};
+ const portalBtn=()=>{const y=O.some(o=>o.sim);$('dcPortal').disabled=y;$('dcPortal').style.opacity=y?'.5':'';$('dcPortal').title=y?'Ya se simuló el ingreso (Reiniciar datos para repetir)':''};
+ $('dcPortal').onclick=()=>{const n=simularPortal();if(!n)return;portalBtn();toast(`${n} pedidos ingresados por portal · ${getNow()}`);if(!$('app').hidden)route()};
+ portalBtn();
  $('dcReset').onclick=()=>{try{localStorage.removeItem(LS_KEY)}catch(e){}resetStock();resetAsig();resetHojas();location.reload()};
  refresh();
 }

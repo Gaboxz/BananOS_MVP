@@ -13,11 +13,12 @@ import { claveStock, stockEfectivo } from './stock.js';   // misma agrupación q
 function cfDe(o){return Array.isArray(o.cf)&&o.cf.length===o.it.length?o.cf.slice():o.it.map(i=>i[2])}
 
 // Disponible de una clave para una fecha (CU-07):
-// stock efectivo (guardado o saldo del día anterior) − suma de cf de pedidos 'Confirmado' de esa fecha (excluye exceptId).
+// stock efectivo (guardado o saldo del día anterior) − suma de cf de pedidos 'Confirmado' o 'Despachado'
+// de esa fecha (excluye exceptId). Lo despachado ya salió y no vuelve a estar disponible.
 // Devuelve null si no hay stock ingresado ni saldo para esa clave.
 function disponible(fecha,clave,exceptId){
  const ef=stockEfectivo(fecha);if(ef[clave]===undefined)return null;
- const usado=O.filter(o=>o.fecha===fecha&&o.st==='Confirmado'&&o.id!==exceptId)
+ const usado=O.filter(o=>o.fecha===fecha&&(o.st==='Confirmado'||o.st==='Despachado')&&o.id!==exceptId)
   .reduce((a,o)=>{const c=cfDe(o);return a+o.it.reduce((b,it,i)=>b+(claveStock(it[0],it[1])===clave?c[i]:0),0)},0);
  return ef[clave]-usado;
 }

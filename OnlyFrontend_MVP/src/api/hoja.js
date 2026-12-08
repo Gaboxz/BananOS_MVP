@@ -44,7 +44,7 @@ function armarHoja(fecha){
 
 // Pedidos de la fecha que no entran en la hoja (CU-11 2a): [{o, motivo}].
 function pendientes(fecha){
- return O.filter(o=>o.fecha===fecha&&o.st!=='Despachado'&&(o.st!=='Confirmado'||!choferDe(fecha,o.ru)))
+ return O.filter(o=>o.fecha===fecha&&o.st!=='Despachado'&&o.st!=='Anulado'&&(o.st!=='Confirmado'||!choferDe(fecha,o.ru)))
   .sort((a,b)=>a.id-b.id).map(o=>({o,motivo:o.st!=='Confirmado'?'sin confirmar':'ruta sin chofer'}));
 }
 
@@ -68,7 +68,7 @@ function cambiosPendientes(fecha){
   else if(JSON.stringify([v.snap.it,v.snap.cf])!==JSON.stringify([s.it,s.cf]))out.push({tipo:'cant',ruta:o.ru,id:o.id,snap:s,texto:`#${o.id} ${o.cli}: ${itTxt(v.snap.it,v.snap.cf)} → ${itTxt(s.it,s.cf)}`});
  });
  Object.entries(vig).forEach(([id,v])=>{if(cur[id])return;const o=O.find(x=>x.id===+id);
-  const mot=!o||o.fecha!==fecha?'cambió de fecha':(o.st!=='Confirmado'&&o.st!=='Despachado')?'quedó sin confirmar':'ruta sin chofer';
+  const mot=!o||o.fecha!==fecha?'cambió de fecha':o.st==='Anulado'?'anulado':(o.st!=='Confirmado'&&o.st!=='Despachado')?'quedó sin confirmar':'ruta sin chofer';
   out.push({tipo:'baja',ruta:v.ruta,id:+id,texto:`#${id} ${v.snap.cli} sale de la hoja: ${mot}`})});
  return out;
 }
@@ -106,10 +106,20 @@ function despachar(id,autor){
  return {ok:true};
 }
 
+// Deshacer un despacho marcado por error: solo el mismo día y con motivo. Vuelve a 'Confirmado'.
+function deshacerDespacho(id,autor,motivo){
+ const o=O.find(x=>x.id===id),m=String(motivo||'').trim();
+ if(!o||o.st!=='Despachado')return {ok:false,error:'El pedido no está despachado.'};
+ if(o.fecha!==getToday())return {ok:false,error:'Solo se puede deshacer el mismo día del despacho.'};
+ if(!m)return {ok:false,error:'El motivo es obligatorio.'};
+ o.st='Confirmado';histAdd(o,'Se deshace el despacho · vuelve a Confirmado',`${autor} · ${m}`);
+ return {ok:true};
+}
+
 // Borra todas las hojas (botón "Reiniciar datos" del modo demo).
 function resetHojas(){mem={};try{localStorage.removeItem(LS_HOJAS)}catch(e){}}
 
 export {
  LS_HOJAS, SALIDA_MIN, getHoja, armarHoja, pendientes, vigente, cambiosPendientes,
- despachable, generarBase, emitirAdenda, despachar, resetHojas,
+ despachable, generarBase, emitirAdenda, despachar, deshacerDespacho, resetHojas,
 };

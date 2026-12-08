@@ -47,7 +47,7 @@ function setChofer(fecha,ruta,choferId){
 function moverPedido(id,rutaNueva,autor,motivo){
  const o=O.find(x=>x.id===id),m=String(motivo||'').trim();
  if(!o)return {ok:false,error:'Pedido no encontrado.'};
- if(o.st==='Despachado')return {ok:false,error:'Un pedido despachado no se mueve.'};
+ if(o.st==='Despachado'||o.st==='Anulado')return {ok:false,error:'Un pedido despachado o anulado no se mueve.'};
  if(!RUTAS.some(r=>r.id===rutaNueva))return {ok:false,error:'Ruta no válida.'};
  if(rutaNueva===o.ru)return {ok:false,error:'El pedido ya está en esa ruta.'};
  if(!m)return {ok:false,error:'El motivo es obligatorio.'};
