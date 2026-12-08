@@ -218,6 +218,7 @@ label.f input{
   font-size:13px;
   color:var(--mut);
 }
+.note.err{color:var(--red)}              /* mensaje de error (ej. login) */
 
 
 /* =====================================================================
