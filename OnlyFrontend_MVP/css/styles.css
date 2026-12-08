@@ -856,3 +856,178 @@ main{padding-bottom:64px}
   .itemrow{grid-template-columns:1fr 1fr auto;gap:6px}
   .itemrow .itN{grid-column:1/2}
 }
+
+
+/* =====================================================================
+   14. STOCK DIARIO (CU-05)
+   Tabla de stock por producto con estado en vivo. Pensada para tablet.
+   ===================================================================== */
+.stockpg h3{
+  font-size:15px;
+  margin:28px 0 8px;
+}
+.stockpg td{vertical-align:middle}
+.skN{                                    /* input de stock: entero >= 0 */
+  width:7em;
+  padding:9px 10px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:16px;                        /* 16px evita el zoom automático en iOS */
+  min-height:44px;                       /* tamaño mínimo táctil */
+}
+.skN[aria-invalid=true]{border-color:var(--red)}  /* valor inválido */
+.skalert{                                /* alerta de faltantes (texto largo) */
+  white-space:normal;
+  margin-top:12px;
+}
+.skalert a{color:inherit}
+
+
+/* =====================================================================
+   15. CONFIRMAR PEDIDOS (CU-06 · CU-07 · CU-08 · CU-13)
+   Lista por ruta a la izquierda + detalle a la derecha. Pensada para tablet.
+   ===================================================================== */
+.cfwrap{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);
+  gap:24px;
+  align-items:start;
+  margin-top:8px;
+}
+.cfpg h3{
+  font-size:15px;
+  margin:20px 0 8px;
+}
+.cflist h3:first-child{margin-top:0}
+.cfpg .chip{min-height:44px}             /* tamaño táctil en tablet */
+.cfpg td{vertical-align:middle}
+.cfit{                                   /* pedido de la lista */
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  width:100%;
+  min-height:52px;
+  margin-bottom:6px;
+  padding:10px 12px;
+  text-align:left;
+  border:1.5px solid var(--line);
+  border-radius:10px;
+  background:var(--bg);
+  cursor:pointer;
+}
+.cfit:hover{border-color:var(--leaf)}
+.cfit[aria-current=true]{                /* pedido abierto en el detalle */
+  border-color:var(--ink);
+  background:var(--panel);
+}
+.cfit small{
+  display:block;
+  color:var(--mut);
+  font-size:13px;
+}
+.cfdet{                                  /* detalle del pedido */
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:16px 18px;
+}
+.cfdet h2{
+  margin:0;
+  font-size:24px;
+  letter-spacing:-.02em;
+}
+.cfN:disabled{opacity:.7}
+
+/* Alertas en bloque (faltante, acuerdo): texto largo que baja de línea */
+.flag.blk{
+  display:block;
+  white-space:normal;
+  margin:12px 0 0;
+  padding:8px 10px;
+  font-size:13px;
+  line-height:1.4;
+}
+.flag.blk a{color:inherit}
+
+/* Cifra de la bandeja que funciona como filtro ("Faltantes derivados") */
+button.stat{
+  font:inherit;
+  color:inherit;
+  cursor:pointer;
+}
+button.stat[aria-pressed=true]{box-shadow:inset 0 -3px 0 var(--red)}
+
+/* Modal sobre el panel lateral (acuerdo desde el drawer) y campos dentro del modal */
+#modal{z-index:12}
+.dialog label.f{margin-top:12px}
+.dialog label.f select{
+  padding:10px 12px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:16px;
+}
+
+@media(max-width:760px){
+  .cfwrap{grid-template-columns:1fr}     /* detalle debajo de la lista */
+}
+
+
+
+/* =====================================================================
+   16. ASIGNAR RUTAS (CU-10 · RF-09 · RN-09)
+   Una tarjeta por ruta: chofer, totales y pedidos. En ≤760px una columna.
+   ===================================================================== */
+.rgrid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(320px,1fr));
+  gap:16px;
+}
+.rcard{
+  display:grid;
+  gap:10px;
+  align-content:start;
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:16px 18px;
+}
+.rcard h3{
+  margin:0;
+  font-size:17px;
+  letter-spacing:-.01em;
+}
+.rcard .note,
+.rcard .flag.blk{margin:0}
+.rcard select{                           /* selector de chofer */
+  padding:10px 12px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:16px;                        /* 16px evita el zoom automático en iOS */
+  min-height:44px;
+}
+.rlist{                                  /* pedidos de la ruta */
+  list-style:none;
+  margin:0;
+  padding:0;
+  font-size:14px;
+}
+.rlist li{
+  display:grid;
+  grid-template-columns:1fr auto auto;
+  gap:8px;
+  align-items:center;
+  padding:8px 0;
+  border-top:1px solid var(--line);
+}
+.rlist small{
+  display:block;
+  color:var(--mut);
+  font-size:13px;
+}
+.rpend>span{opacity:.6}                  /* aún no confirmado: la hoja de ruta no lo tomará (RF-09) */
+
+@media(max-width:760px){
+  .rgrid{grid-template-columns:1fr}
+}

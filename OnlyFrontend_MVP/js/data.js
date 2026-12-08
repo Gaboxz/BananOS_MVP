@@ -13,9 +13,9 @@ ROLES.patio.ic='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stro
 const SCREENS=[
  {id:'bandeja',label:'Bandeja',roles:['asis','patio'],ready:true},
  {id:'nuevo',label:'Ingresar pedido',roles:['asis'],cu:'CU-04',ready:true},
- {id:'stock',label:'Stock diario',roles:['patio'],cu:'CU-05'},
- {id:'confirmar',label:'Confirmar',roles:['patio'],cu:'CU-06, CU-08, CU-13'},
- {id:'rutas',label:'Asignar rutas',roles:['asis'],cu:'CU-10'},
+ {id:'stock',label:'Stock diario',roles:['patio'],cu:'CU-05',ready:true},
+ {id:'confirmar',label:'Confirmar',roles:['patio'],cu:'CU-06, CU-08, CU-13',ready:true},
+ {id:'rutas',label:'Asignar rutas',roles:['asis'],cu:'CU-10',ready:true},
  {id:'hoja',label:'Hoja de ruta',roles:['asis','patio'],cu:'CU-11, CU-12, CU-14'}];
 
 const CH={portal:{n:'Portal',c:'var(--blue)'},correo:{n:'Correo',c:'var(--amber)'},wa:{n:'WhatsApp',c:'var(--wa)'},manual:{n:'Manual',c:'var(--mut)'},tel:{n:'Teléfono',c:'var(--mut)'}};
@@ -74,6 +74,34 @@ const CLI=[
 // Ruta por defecto de un cliente según su nombre (o '' si no está en catálogo).
 function rutaDe(nombre){const c=CLI.find(x=>x.n===nombre);return c?c.ru:''}
 
+// --- Catálogo de rutas y choferes (CU-10) ----------------------------
+// RN-10: el sistema NO crea ni optimiza rutas; solo se asigna chofer y se reasignan pedidos.
+// Los id calzan con o.ru y con CLI[].ru.
+const RUTAS=[
+ {id:'Ruta 1',zona:'Quilicura'},
+ {id:'Ruta 2',zona:'Lo Aguirre · Pudahuel'},
+ {id:'Ruta 3',zona:'Maipú'},
+ {id:'Ruta 4',zona:'Ñuñoa'},
+ {id:'Ruta 5',zona:'Puente Alto · La Florida'},
+ {id:'Ruta 6',zona:'Macul'},
+ {id:'Ruta 7',zona:'La Vega · Recoleta'},
+ {id:'Ruta 8',zona:'Lo Valledor · Pedro Aguirre Cerda'}];
+// 7 choferes propios y 6 externos (datos ficticios).
+const CHOFERES=[
+ {id:'ch01',nombre:'Juan Carrasco',tipo:'propio',patente:'KXJT-21'},
+ {id:'ch02',nombre:'Luis Contreras',tipo:'propio',patente:'LBRP-48'},
+ {id:'ch03',nombre:'Pedro Soto',tipo:'propio',patente:'HYZK-73'},
+ {id:'ch04',nombre:'Rodrigo Fuentes',tipo:'propio',patente:'JGWS-15'},
+ {id:'ch05',nombre:'Cristián Araya',tipo:'propio',patente:'KPLD-62'},
+ {id:'ch06',nombre:'Manuel Espinoza',tipo:'propio',patente:'GTRV-90'},
+ {id:'ch07',nombre:'Francisco Reyes',tipo:'propio',patente:'LCSH-34'},
+ {id:'ch08',nombre:'Héctor Pizarro',tipo:'externo',patente:'FXBN-27'},
+ {id:'ch09',nombre:'Sergio Tapia',tipo:'externo',patente:'JRKM-81'},
+ {id:'ch10',nombre:'Patricio Díaz',tipo:'externo',patente:'HDWT-56'},
+ {id:'ch11',nombre:'Andrés Vergara',tipo:'externo',patente:'KZPF-09'},
+ {id:'ch12',nombre:'Mauricio Lagos',tipo:'externo',patente:'GLVR-43'},
+ {id:'ch13',nombre:'Ricardo Salinas',tipo:'externo',patente:'LJTX-68'}];
+
 // --- Pedidos de ejemplo (con fecha de entrega ISO) -------------------
 const O=[
  {id:1041,cli:'SuperAhorro Maipú (local 14)',ch:'portal',hr:'09:12',fecha:DEMO_MANANA,st:'Confirmado',ru:'Ruta 3',it:[['pex','3',60],['pina','6',12]],raw:'Archivo: pedidos_superahorro_0112.xlsx (formato B)\nFila 7 · LOCAL 14 · COD 10021 PLATANO EXTRA G3 · 60 CJ\nFila 8 · LOCAL 14 · COD 20410 PIÑA CALIBRE 6 · 12 BJ'},
@@ -99,4 +127,7 @@ const O=[
 
 const HIST={1043:[['10:05','Importado desde portal (formato D)','Sistema'],['07:20','Stock plátano extra G3: 1.950 cajas; asignadas 2.010. Faltan 60','Sistema'],['07:31','Con faltante: 240 → 180 cajas plátano extra G3. Derivado a asistente','Jorge Muñoz']],1045:[['12:18','Capturado desde WhatsApp','Sistema'],['12:25','Cliente acepta sustituto: calibre 6 → calibre 8 (40 bandejas)','Carla Valdés']],1041:[['09:12','Importado desde portal (formato B)','Sistema'],['07:05','Confirmado sin cambios','Jorge Muñoz']]};
 
-export { ROLES, SCREENS, CH, ST, FAM, CLI, O, HIST, prod, unidad, medida, rutaDe };
+// Historial de un pedido (o el de por defecto según su canal).
+const histDe=o=>HIST[o.id]||[[o.hr,o.ch==='manual'||o.ch==='tel'?'Ingresado manualmente':'Capturado desde '+CH[o.ch].n,'Sistema']];
+
+export { ROLES, SCREENS, CH, ST, FAM, CLI, RUTAS, CHOFERES, O, HIST, prod, unidad, medida, rutaDe, histDe };
