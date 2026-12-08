@@ -1201,3 +1201,22 @@ button.stat[aria-pressed=true]{box-shadow:inset 0 -3px 0 var(--red)}
   .scroll{overflow:visible}
   .stack thead{display:table-header-group!important}
 }
+
+
+
+/* =====================================================================
+   19. FALTANTE: MENSAJES ENTRE JEFE DE PATIO Y ASISTENTE
+   Campo de texto largo (derivar / responder) y marca de campo obligatorio.
+   ===================================================================== */
+label.f textarea{
+  padding:10px 12px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font:inherit;
+  font-size:16px;                        /* 16px evita el zoom automático en iOS */
+  line-height:1.4;
+  min-height:84px;
+  resize:vertical;
+}
+.req{color:var(--red)}                   /* asterisco de campo obligatorio */

@@ -3,8 +3,10 @@
 // Funciones puras que imitan una API: en producción harían fetch() al backend.
 // Campos opcionales del pedido que usa esta pantalla:
 //  - cf:     [cantidad confirmada por línea, mismo orden que it]. Si no existe = pedida.
-//  - falta:  'espera' | 'derivado' | 'acuerdo' (solo mientras hay faltante sin resolver).
-//  - acuerdo: nota del asistente con lo acordado con el cliente.
+//  - falta:  'espera' | 'derivado' | 'respondido' (solo mientras el faltante no se resuelve).
+//  - deriv:  {msg, hr, autor} mensaje del jefe de patio al derivar (obligatorio).
+//  - resp:   {msg, hr, autor} respuesta del asistente con lo acordado con el cliente (obligatoria).
+//  - lin:    {índiceDeLínea: 'sust'|'menor'} para no mezclar sustituto y menor cantidad en una línea.
 // =====================================================================
 import { O } from '../../js/data.js';
 import { claveStock, stockEfectivo } from './stock.js';   // misma agrupación que Stock diario
@@ -43,7 +45,8 @@ function verificar(o,conf=cfDe(o),extra={}){
 // Devuelve {ok:[pedidos], no:[{o, sin, falta}]}.
 function planConfirmarTodo(lista){
  const extra={},ok=[],no=[];
- lista.forEach(o=>{const c=cfDe(o),v=verificar(o,c,extra);
+ lista.forEach(o=>{if(o.falta==='derivado'){no.push({o,deriv:1});return}   // espera la respuesta del asistente
+  const c=cfDe(o),v=verificar(o,c,extra);
   if(!v.ok){no.push({o,sin:v.sin,falta:v.falta});return}
   ok.push(o);o.it.forEach(([f,g],i)=>{const k=claveStock(f,g);extra[k]=(extra[k]||0)+c[i]})});
  return {ok,no};

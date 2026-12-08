@@ -46,7 +46,7 @@ function anular(id,autor,motivo){
  const o=O.find(x=>x.id===id),m=String(motivo||'').trim();
  if(!activo(o))return {ok:false,error:'Este pedido no se puede anular.'};
  if(!m)return {ok:false,error:'El motivo es obligatorio.'};
- o.st='Anulado';delete o.falta;delete o.acuerdo;
+ o.st='Anulado';delete o.falta;delete o.deriv;delete o.resp;delete o.lin;
  histAdd(o,'Anulado',`${autor} · ${m}`);
  return {ok:true,o};
 }
@@ -60,7 +60,7 @@ function reprogramar(id,fechaNueva,autor,motivo){
  if(j<0||Math.abs(j-i)!==1)return {ok:false,error:'Solo se reprograma al día anterior o al siguiente.'};
  if(!m)return {ok:false,error:'El motivo es obligatorio.'};
  const antes=o.fecha,st=o.st;
- o.fecha=fechaNueva;o.st='Recibido';delete o.cf;delete o.falta;delete o.acuerdo;
+ o.fecha=fechaNueva;o.st='Recibido';delete o.cf;delete o.falta;delete o.deriv;delete o.resp;delete o.lin;
  histAdd(o,`Reprogramado: ${ddmm(antes)} → ${ddmm(fechaNueva)}${st!=='Recibido'?` · ${st} → Recibido`:''}`,`${autor} · ${m}`);
  return {ok:true,o};
 }

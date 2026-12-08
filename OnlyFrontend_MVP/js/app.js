@@ -155,7 +155,7 @@ function drawRows(){
  const L=O.filter(o=>o.fecha===S.fecha&&(S.f.ch==='todos'||o.ch===S.f.ch)&&(S.f.st==='todos'||o.st===S.f.st)&&(S.f.ru==='todas'||o.ru===S.f.ru)&&(!S.f.flag||(S.f.flag==='derivado'?o.falta==='derivado':o[S.f.flag]))&&(!q||o.cli.toLowerCase().includes(q)||String(o.id).includes(q)));
  $('rows').innerHTML=L.length?L.map(o=>`<tr data-id="${o.id}">
   <td class="id" data-l="N°">#${o.id}</td>
-  <td class="wide" data-l="Cliente" style="order:-1"><b>${esc(o.cli)}</b><br>${o.dup?`<span class="flag">Duplicado de #${o.dup}</span>`:''}${o.late?'<span class="flag t">Tardío · adenda</span>':''}${o.falta==='derivado'?'<span class="flag">Faltante derivado</span>':''}</td>
+  <td class="wide" data-l="Cliente" style="order:-1"><b>${esc(o.cli)}</b><br>${o.dup?`<span class="flag">Duplicado de #${o.dup}</span>`:''}${o.late?'<span class="flag t">Tardío · adenda</span>':''}${o.falta==='derivado'?`<span class="flag">${S.role==='asis'?'Derivado: responder':'Derivado: esperando respuesta'}</span>`:''}</td>
   <td data-l="Canal"><span class="ch"><i style="background:${CH[o.ch].c}"></i>${CH[o.ch].n}</span> <span class="note">${o.hr}</span></td>
   <td class="prod wide" data-l="Productos">${o.it.map(i=>`${esc(prod(i[0],i[1]))} × ${i[2]} ${esc(unidad(i[0],i[1],i[2]))}`).join('<br>')}</td>
   <td class="num" data-l="Cantidad">${tot(o)}</td>
@@ -170,22 +170,24 @@ function drawRows(){
 // Agrega una transición al historial: [hora simulada, texto, persona del rol]. Lo más nuevo primero.
 function hpush(o,txt){const h=HIST[o.id]||(HIST[o.id]=histDe(o));h.unshift([getNow(),txt,ROLES[S.role].person]);o._hist=h}
 
-// Aviso de faltante en el drawer (CU-13). El asistente registra el acuerdo; no cambia cantidades ni productos (RN-05).
+// Aviso de faltante en el drawer (CU-13, RF-08). El asistente solo RESPONDE al jefe de patio con lo acordado
+// con el cliente: no cambia cantidades, productos ni estados (RN-05). Quien lo registra es el jefe de patio.
 function faltaHTML(o){
- if(o.falta==='derivado')return `<p class="flag blk">Faltante derivado por el jefe de patio. Acuerda con el cliente menor cantidad o sustituto y registra el acuerdo.</p>${S.role==='asis'?'<button type="button" class="btn" id="drAcu" style="margin-top:12px">Marcar acuerdo listo</button>':''}`;
- if(o.falta==='acuerdo')return `<p class="flag t blk">Acuerdo con el cliente: ${esc(o.acuerdo||'')}. Lo aplica el jefe de patio en Confirmar.</p>`;
+ const dv=o.deriv||{},rp=o.resp||{};
+ if(o.falta==='derivado')return `<p class="flag blk">Faltante derivado por el jefe de patio.<br>Jefe de patio · ${esc(dv.hr||'')}: ${esc(dv.msg||'')}</p>${S.role==='asis'
+  ?`<label class="f">Respuesta acordada con el cliente <span class="req">*</span><textarea id="drRespTxt" rows="3" placeholder="Ej. el cliente acepta 140 cajas · acepta Plátano extra G2"></textarea></label>
+   <button type="button" class="btn" id="drResp" style="margin-top:12px">Responder al jefe de patio</button>`
+  :'<p class="note">Esperando respuesta del asistente.</p>'}`;
+ if(o.falta==='respondido')return `<p class="flag t blk">Respondido · esperando registro del jefe de patio.<br>Asistente · ${esc(rp.hr||'')}: ${esc(rp.msg||'')}</p>`;
  if(o.falta==='espera')return `<p class="flag t blk">Con faltante: el jefe de patio espera fruta en el día.</p>`;
  return '';
 }
-// "Marcar acuerdo listo": nota obligatoria con lo acordado; falta='acuerdo' + historial.
-function onAcuerdo(o){
- openModal(`Marcar acuerdo listo · pedido #${o.id}`,`<p class="note">Registra lo acordado con el cliente. No cambia cantidades ni productos: lo aplica el jefe de patio.</p>
-  <label class="f">Acuerdo con el cliente <span style="color:var(--red)">*</span><input id="acNota" placeholder="Ej. acepta 140 cajas · acepta grado 3"></label>`,
-  'Guardar acuerdo',()=>{const n=$('acNota').value.trim();if(!n)return;o.acuerdo=n;o.falta='acuerdo';hpush(o,'Acuerdo con el cliente: '+n);saveOrders();toast(`Acuerdo registrado en #${o.id}`);bandeja();openOrder(o.id)});
- const ok=$('mdOk'),sync=()=>{const v=!!$('acNota').value.trim();ok.disabled=!v;ok.style.opacity=v?'':'.5'};
- $('acNota').oninput=sync;sync();$('acNota').focus();
+// Responder al jefe de patio (texto obligatorio): falta='respondido' + historial. No toca el pedido.
+function onResponder(o,msg){
+ if(S.role!=='asis'||o.falta!=='derivado'||!msg)return;
+ o.resp={msg,hr:getNow(),autor:ROLES[S.role].person};o.falta='respondido';
+ hpush(o,'Respuesta del asistente: '+msg);saveOrders();toast(`Respuesta enviada al jefe de patio (#${o.id})`);bandeja();openOrder(o.id);
 }
-
 function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
  // Regla de edición
  let editHTML='';
@@ -207,7 +209,8 @@ function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
  <h3>Historial</h3><ul class="hist">${h.map(x=>`<li><time>${x[0]}</time><span>${esc(x[1])} <span class="note">· ${esc(x[2])}</span></span></li>`).join('')}</ul>`;
  $('drawer').hidden=false;$('scrim').hidden=false;$('drX').onclick=closeDr;
  if($('drEdit'))$('drEdit').onclick=()=>{closeDr();draft=orderToDraft(o);location.hash='nuevo'};
- if($('drAcu'))$('drAcu').onclick=()=>onAcuerdo(o);
+ if($('drResp')){const sync=()=>{const v=!!$('drRespTxt').value.trim();$('drResp').disabled=!v;$('drResp').style.opacity=v?'':'.5'};
+  $('drRespTxt').oninput=sync;sync();$('drResp').onclick=()=>onResponder(o,$('drRespTxt').value.trim())}
  $('drawer').querySelectorAll('[data-rep]').forEach(b=>b.onclick=()=>onReprogramar(o,b.dataset.rep));
  if($('drAnu'))$('drAnu').onclick=()=>onAnular(o);
 }
@@ -451,7 +454,7 @@ function commitSave(){
   const st2=estadoTrasEdicion(o.it,vi,o.st),st1=o.st;
   o.cli=d.cli;o.fecha=d.fecha;o.it=vi;o.obs=d.obs;o.st=st2;
   // las cantidades confirmadas (CU-06) ya no corresponden a las líneas editadas
-  delete o.cf;
+  delete o.cf;delete o.lin;
   // historial
   const h=HIST[o.id]||(HIST[o.id]=histDe(o)),quien=ROLES[S.role].person+(d.motivo?` · ${d.motivo}`:'');
   lines.forEach(l=>h.unshift([now,`${l[0]}: ${l[1]} → ${l[2]}`,quien]));
@@ -585,14 +588,20 @@ const cfDia=f=>O.filter(o=>o.fecha===f&&activo(o)).sort((a,b)=>ruNum(a.ru)-ruNum
 // Texto del input → entero; inválido = NaN.
 const cfNum=s=>/^\d+$/.test(String(s))?parseInt(s,10):NaN;
 const cfConf=o=>(cfs.v[o.id]||(cfs.v[o.id]=cfDe(o).map(String))).map(cfNum);
-const cfValid=(o,c)=>c.every((n,i)=>Number.isInteger(n)&&n<=o.it[i][2]);
+// Cantidad confirmada por línea: entero entre 1 y lo pedido (menor cantidad: RN-04).
+const cfValid=(o,c)=>c.every((n,i)=>Number.isInteger(n)&&n>=1&&n<=o.it[i][2]);
 const cfDirty=(o,c)=>JSON.stringify(c)!==JSON.stringify(cfDe(o));
-// Grados/calibres sustitutos: misma familia, mismas unidades, distinto al actual (CU-08).
-const cfAlts=it=>(FAM[it[0]]?FAM[it[0]].grados:[]).map(x=>x[0]).filter(g=>g!==it[1]&&unidad(it[0],g,2)===unidad(it[0],it[1],2));
+// Sustitutos posibles de una línea (CU-08, RN-04): otro grado/calibre u otro producto con las MISMAS
+// unidades (caja/bandeja), distinto al actual. Devuelve [[familia, grado], …].
+const cfAlts=it=>Object.entries(FAM).flatMap(([f,v])=>(v.grados.length?v.grados.map(x=>x[0]):['']).map(g=>[f,g]))
+ .filter(([f,g])=>!(f===it[0]&&g===it[1])&&unidad(f,g,2)===unidad(it[0],it[1],2));
+// Una línea no mezcla sustituto y menor cantidad: o.lin[i] = 'sust' | 'menor' hasta confirmar.
+const cfLin=(o,i)=>(o.lin||{})[i];
 
 // A. Al mostrar el detalle: si falta stock, el pedido pasa a 'Con faltante' (RN-06).
+// Solo desde Recibido (State: Modificado solo avanza a Confirmado).
 function cfCheckFalta(o){
- if(!['Recibido','Modificado'].includes(o.st))return;
+ if(o.st!=='Recibido')return;
  const v=verificar(o);if(!v.falta)return;
  o.st='Con faltante';
  hpush(o,'Falta stock: '+v.L.map((x,i)=>x.falta?`${prod(o.it[i][0],o.it[i][1])} faltan ${x.falta}`:'').filter(Boolean).join('; '));
@@ -624,19 +633,23 @@ function confirmar(){
 
 // Detalle del pedido: líneas con stock, bloques de faltante, acciones e historial.
 function cfDetHTML(o){
- const c=cfConf(o),isC=o.st==='Confirmado',edit=!isC&&o.falta==='acuerdo',v=verificar(o);
+ const c=cfConf(o),isC=o.st==='Confirmado',edit=!isC&&o.falta==='respondido',v=verificar(o),dv=o.deriv||{},rp=o.resp||{};
  let blk='';
- if(!isC&&o.falta==='acuerdo')blk=`<p class="flag t blk">Acuerdo con el cliente: ${esc(o.acuerdo||'')}</p>
-  <div class="formbtns" style="margin-top:12px"><button type="button" class="chip" id="cfMenor">Registrar menor cantidad</button>${o.it.some(it=>cfAlts(it).length)?'<button type="button" class="chip" id="cfSust">Registrar sustituto</button>':''}</div>`;
- else if(!isC&&o.falta==='derivado')blk=`<p class="flag t blk">Derivado al asistente. Esperando el acuerdo con el cliente.</p>`;
- else if(!isC&&v.falta)blk=`<p class="flag blk">${o.falta==='espera'?'En espera de fruta. Corrige el <a href="#stock">Stock diario</a> cuando llegue y se vuelve a verificar. ':''}¿Llega fruta en el día?</p>
-  <div class="formbtns" style="margin-top:12px">${o.falta==='espera'?'':'<button type="button" class="chip" id="cfEspera">Sí, llega hoy</button>'}<button type="button" class="chip" id="cfDerivar">No, derivar al asistente</button></div>`;
+ if(isC){}
+ else if(o.falta==='derivado')blk=`<p class="flag t blk">Esperando respuesta del asistente.<br>Tu mensaje · ${esc(dv.hr||'')}: ${esc(dv.msg||'')}</p>`;
+ else if(o.falta==='respondido'){
+  const hayF=v.L.some((x,i)=>x.falta&&cfLin(o,i)!=='menor');
+  blk=`<p class="flag t blk">Respuesta del asistente · ${esc(rp.hr||'')}: ${esc(rp.msg||'')}</p>
+  <div class="formbtns" style="margin-top:12px"><button type="button" class="chip" id="cfSust" ${hayF?'':'disabled style="opacity:.5"'}>Registrar sustituto</button><button type="button" class="chip" id="cfMenor">Registrar menor cantidad</button></div>`}
+ else if(o.st==='Con faltante'&&v.falta)blk=`<p class="flag blk">${o.falta==='espera'?'En espera de fruta. Corrige el <a href="#stock">Stock diario</a> cuando llegue y se vuelve a verificar.<br>':''}¿Llega fruta en el día?</p>
+  <div class="formbtns" style="margin-top:12px">${o.falta==='espera'?'':'<button type="button" class="chip" id="cfEspera">Sí, llega hoy</button>'}${o.falta==='espera'||cfs.no===o.id?'<button type="button" class="btn" id="cfDerivar">Derivar al asistente</button>':'<button type="button" class="chip" id="cfNo">No</button>'}</div>`;
+ else if(o.st==='Modificado'&&v.falta)blk=`<p class="flag blk">El sustituto no tiene stock suficiente. Corrige el <a href="#stock">Stock diario</a> y se vuelve a verificar.</p>`;
  return `<h2>Pedido #${o.id}</h2><p style="margin:4px 0 0">${esc(o.cli)} · ${esc(o.ru)} · <span class="st" style="color:${ST[o.st]}">${esc(o.st)}</span></p>
  <h3>Líneas</h3>
  <div class="scroll"><table class="stack"><thead><tr><th>Producto</th><th class="num">Pedida</th><th>Confirmada</th><th>Stock</th></tr></thead><tbody id="cfRows">${o.it.map((it,i)=>`<tr data-i="${i}">
   <td class="wide" data-l="Producto"><b>${esc(prod(it[0],it[1]))}</b></td>
   <td class="num" data-l="Pedida">${it[2]} ${esc(unidad(it[0],it[1],it[2]))}</td>
-  <td data-l="Confirmada"><label class="itNwrap"><input class="skN cfN" type="number" min="0" max="${it[2]}" step="1" inputmode="numeric" aria-label="${esc('Confirmada '+prod(it[0],it[1]))}" value="${esc(cfs.v[o.id][i])}" ${edit?'':'disabled'}><span class="itU">${esc(unidad(it[0],it[1],2))}</span></label></td>
+  <td data-l="Confirmada"><label class="itNwrap"><input class="skN cfN" type="number" min="1" max="${it[2]}" step="1" inputmode="numeric" aria-label="${esc('Confirmada '+prod(it[0],it[1]))}" value="${esc(cfs.v[o.id][i])}" ${edit&&cfLin(o,i)!=='sust'?'':'disabled'}><span class="itU">${esc(unidad(it[0],it[1],2))}</span></label></td>
   <td class="r cfSk" data-l="Stock"></td></tr>`).join('')}</tbody></table></div>
  ${blk}
  ${isC?'<p class="note">Pedido confirmado, listo para la hoja de ruta. Si se edita antes del corte vuelve a “Recibido”.</p>':`<div class="formbtns"><button type="button" class="btn" id="cfOk">Confirmar pedido</button><span class="note" id="cfNote"></span></div>`}
@@ -648,7 +661,8 @@ function cfWire(o){
  $('cfRows').querySelectorAll('.cfN').forEach(inp=>inp.oninput=e=>{cfs.v[o.id][+e.target.closest('tr').dataset.i]=e.target.validity.badInput?'x':e.target.value.trim();cfPaint(o)});
  if($('cfOk'))$('cfOk').onclick=()=>cfConfirmar(o);
  if($('cfEspera'))$('cfEspera').onclick=()=>{o.falta='espera';hpush(o,'Llega fruta en el día: queda en espera');saveOrders();toast(`#${o.id} en espera de fruta`);confirmar()};
- if($('cfDerivar'))$('cfDerivar').onclick=()=>{o.falta='derivado';hpush(o,'Derivado al asistente');saveOrders();toast(`#${o.id} derivado al asistente`);confirmar()};
+ if($('cfNo'))$('cfNo').onclick=()=>{cfs.no=o.id;confirmar()};
+ if($('cfDerivar'))$('cfDerivar').onclick=()=>cfDerivarMsg(o);
  if($('cfMenor'))$('cfMenor').onclick=()=>cfMenor(o);
  if($('cfSust'))$('cfSust').onclick=()=>cfSustituto(o);
  cfPaint(o);
@@ -664,18 +678,19 @@ function cfPaint(o){
    :`<span style="color:var(--red)">Faltan ${esc(x.falta.toLocaleString('es-CL'))} · quedan ${esc(x.quedan.toLocaleString('es-CL'))}</span>`});
  if($('cfMenor')){const m=ok&&dirty&&c.some((n,i)=>n<o.it[i][2]);$('cfMenor').disabled=!m;$('cfMenor').style.opacity=m?'':'.5'}
  if(!$('cfOk'))return;
- const can=ok&&v.ok&&!dirty;$('cfOk').disabled=!can;$('cfOk').style.opacity=can?'':'.5';
- $('cfNote').textContent=!ok?'La cantidad confirmada debe ser un entero entre 0 y lo pedido.':dirty?'Registra la menor cantidad antes de confirmar.':v.sin?'Falta ingresar el stock de algún producto.':v.falta?'Stock insuficiente.':'';
+ const esp=o.falta==='derivado';   // mientras espera la respuesta del asistente no se puede confirmar
+ const can=ok&&v.ok&&!dirty&&!esp;$('cfOk').disabled=!can;$('cfOk').style.opacity=can?'':'.5';
+ $('cfNote').textContent=!ok?'La cantidad confirmada debe ser un entero entre 1 y lo pedido.':esp?'Esperando respuesta del asistente.':dirty?'Registra la menor cantidad antes de confirmar.':v.sin?'Falta ingresar el stock de algún producto.':v.falta?'Stock insuficiente.':'';
 }
 
 // Confirmar (3 toques: pedido → Confirmar pedido → Confirmar). Pasa al siguiente por confirmar.
 function cfConfirmar(o){
- const c=cfConf(o);if(!cfValid(o,c)||cfDirty(o,c)||!verificar(o,c).ok)return;
+ const c=cfConf(o);if(!cfValid(o,c)||cfDirty(o,c)||o.falta==='derivado'||!verificar(o,c).ok)return;
  openModal(`Confirmar pedido #${o.id}`,`<p class="note" style="margin-top:0">${esc(o.cli)} · ${esc(o.ru)}</p>
   <table class="difftbl"><thead><tr><th>Producto</th><th>Pedida</th><th>Confirmada</th></tr></thead><tbody>${o.it.map((it,i)=>`<tr><td>${esc(prod(it[0],it[1]))}</td><td class="mut">${it[2]} ${esc(unidad(it[0],it[1],it[2]))}</td><td><b>${c[i]} ${esc(unidad(it[0],it[1],c[i]))}</b></td></tr>`).join('')}</tbody></table>`,
   'Confirmar',()=>{
    const dif=o.it.map((it,i)=>c[i]!==it[2]?`${prod(it[0],it[1])} ${it[2]} → ${c[i]} ${unidad(it[0],it[1],c[i])}`:'').filter(Boolean);
-   o.st='Confirmado';o.cf=c;delete o.falta;delete o.acuerdo;
+   o.st='Confirmado';o.cf=c;delete o.falta;delete o.deriv;delete o.resp;delete o.lin;   // el flujo queda en el historial
    hpush(o,'Confirmado'+(dif.length?' · '+dif.join('; '):''));saveOrders();
    const dia=cfDia(o.fecha),i=dia.findIndex(x=>x.id===o.id),nx=dia.slice(i+1).concat(dia.slice(0,i)).find(x=>CF_PEND.includes(x.st));
    cfs.sel=nx?nx.id:null;toast(`Pedido #${o.id} confirmado`);confirmar();
@@ -689,41 +704,56 @@ function cfConfirmarTodo(){
  const ids=a=>a.map(o=>'#'+o.id).join(', ');
  openModal(`Confirmar todo · ${diaCorto(cfs.fecha)}`,
   `${p.ok.length?`<p>Se confirmarán <b>${p.ok.length}</b> ${p.ok.length===1?'pedido':'pedidos'} con las cantidades actuales: ${esc(ids(p.ok))}.</p>`:'<p>Ningún pedido tiene stock suficiente para confirmarse.</p>'}
-   ${p.no.length?`<p class="flag blk">No se confirman ${p.no.length}: ${esc(p.no.map(x=>`#${x.o.id} ${x.sin?'sin stock ingresado':'falta stock'}`).join(', '))}. Resuélvelos uno por uno.</p>`:''}`,
+   ${p.no.length?`<p class="flag blk">No se confirman ${p.no.length}: ${esc(p.no.map(x=>`#${x.o.id} ${x.deriv?'esperando respuesta del asistente':x.sin?'sin stock ingresado':'falta stock'}`).join(', '))}. Resuélvelos uno por uno.</p>`:''}`,
   p.ok.length?'Confirmar todo':'Entendido',()=>{
    if(!p.ok.length)return;
-   p.ok.forEach(o=>{o.cf=cfDe(o);o.st='Confirmado';delete o.falta;delete o.acuerdo;delete cfs.v[o.id];hpush(o,'Confirmado (confirmar todo)')});
+   p.ok.forEach(o=>{o.cf=cfDe(o);o.st='Confirmado';delete o.falta;delete o.deriv;delete o.resp;delete o.lin;delete cfs.v[o.id];hpush(o,'Confirmado (confirmar todo)')});
    saveOrders();
    if(p.ok.some(o=>o.id===cfs.sel))cfs.sel=null;
    toast(`${p.ok.length} ${p.ok.length===1?'pedido confirmado':'pedidos confirmados'}`);confirmar();
   });
 }
 
-// D. Menor cantidad acordada (RN-04): guarda cf; el pedido queda 'Con faltante'.
+// Derivar al asistente (RN-06, RF-08): mensaje OBLIGATORIO con el sustituto propuesto o la cantidad posible.
+// falta='derivado' + deriv={msg,hr,autor}. Mientras no responda, el pedido no se puede confirmar.
+function cfDerivarMsg(o){
+ const fl=verificar(o).L.map((x,i)=>x.falta?`${prod(o.it[i][0],o.it[i][1])} (faltan ${x.falta.toLocaleString('es-CL')})`:'').filter(Boolean);
+ openMensaje(`Derivar al asistente · pedido #${o.id}`,`<p class="note" style="margin-top:0">${esc(o.cli)}${fl.length?` · Falta: ${esc(fl.join(', '))}`:''}</p>`,
+  'Mensaje para el asistente (sustituto propuesto o cantidad posible)','Ej. Propongo Plátano extra G2 en vez de G3 · Solo puedo enviar 140 cajas','Derivar al asistente',m=>{
+   o.falta='derivado';o.deriv={msg:m,hr:getNow(),autor:ROLES[S.role].person};hpush(o,'Derivado al asistente: '+m);saveOrders();
+   delete cfs.no;toast(`#${o.id} derivado al asistente`);confirmar()});
+}
+
+// Menor cantidad acordada (RN-04, RF-07.1): cantidad confirmada del MISMO producto, entera, ≥ 1 y < pedida.
+// El pedido queda 'Con faltante' y se vuelve a verificar el stock. No se mezcla con sustituto en una línea.
 function cfMenor(o){
- const c=cfConf(o),antes=cfDe(o);if(!cfValid(o,c)||!cfDirty(o,c))return;
- const dif=o.it.map((it,i)=>c[i]!==antes[i]?`${prod(it[0],it[1])} ${antes[i]} → ${c[i]} ${unidad(it[0],it[1],c[i])}`:'').filter(Boolean);
- o.cf=c;o.st='Con faltante';hpush(o,'Menor cantidad: '+dif.join('; ')+' · cliente aceptó');saveOrders();
+ const c=cfConf(o),antes=cfDe(o);if(!cfValid(o,c)||!cfDirty(o,c)||o.falta!=='respondido')return;
+ const idx=o.it.map((it,i)=>i).filter(i=>c[i]!==antes[i]);if(idx.some(i=>cfLin(o,i)==='sust'))return;
+ const dif=idx.map(i=>`${prod(o.it[i][0],o.it[i][1])} ${antes[i]} → ${c[i]} ${unidad(o.it[i][0],o.it[i][1],c[i])}`);
+ o.lin=o.lin||{};idx.forEach(i=>{o.lin[i]='menor'});
+ o.cf=c;o.st='Con faltante';delete o.falta;
+ hpush(o,'Menor cantidad: '+dif.join('; ')+' · acordado con cliente');saveOrders();
  toast(`Menor cantidad registrada en #${o.id}`);confirmar();
 }
 
-// D. Sustituto (CU-08): otro grado/calibre de la misma familia con las mismas unidades.
-// Reemplaza la línea en it (el original queda en el historial); el pedido queda 'Modificado'.
+// Sustituto (CU-08, RN-04, RN-05): por cada línea con faltante se elige otro grado/calibre u otro producto con las
+// MISMAS unidades. La cantidad no cambia. Reemplaza la línea en it (el original queda en el historial);
+// el pedido queda 'Modificado' y se vuelve a verificar el stock.
 function cfSustituto(o){
- const lin=o.it.map((it,i)=>i).filter(i=>cfAlts(o.it[i]).length);
- openModal(`Registrar sustituto · pedido #${o.id}`,`<p class="note">Misma familia y mismas unidades. Solo si el cliente aceptó.</p>
-  <label class="f">Línea<select id="sbLin">${lin.map(i=>`<option value="${i}">${esc(itemTxt(o.it[i]))}</option>`).join('')}</select></label>
-  <label class="f">Sustituto<select id="sbGr"></select></label>`,
+ const v=verificar(o),lin=o.it.map((it,i)=>i).filter(i=>v.L[i].falta&&cfLin(o,i)!=='menor');if(!lin.length||o.falta!=='respondido')return;
+ openModal(`Registrar sustituto · pedido #${o.id}`,`<p class="note" style="margin-top:0">Mismas unidades; la cantidad no cambia. Solo si el cliente aceptó (acordado con el asistente).</p>
+  ${lin.map(i=>`<label class="f">${esc(itemTxt(o.it[i]))}<select class="sbSel" data-i="${i}"><option value="">Sin cambio</option>${cfAlts(o.it[i]).map(([f,g])=>`<option value="${esc(f+'|'+g)}">${esc(prod(f,g))}</option>`).join('')}</select></label>`).join('')}`,
   'Registrar sustituto',()=>{
-   const i=+$('sbLin').value,g=$('sbGr').value;if(!cfAlts(o.it[i]).includes(g))return;
-   const antes=itemTxt(o.it[i]);o.it[i]=[o.it[i][0],g,o.it[i][2]];o.st='Modificado';
-   hpush(o,`Sustituto: ${antes} → ${itemTxt(o.it[i])} · cliente aceptó`);saveOrders();
+   const ch=[...document.querySelectorAll('.sbSel')].filter(s=>s.value).map(s=>[+s.dataset.i,...s.value.split('|')]);if(!ch.length)return;
+   o.lin=o.lin||{};
+   ch.forEach(([i,f,g])=>{const antes=itemTxt(o.it[i]);o.it[i]=[f,g,o.it[i][2]];o.lin[i]='sust';
+    hpush(o,`Sustituto: ${antes} → ${itemTxt(o.it[i])} · acordado con cliente`)});
+   o.st='Modificado';delete o.falta;saveOrders();
    delete cfs.v[o.id];toast(`Sustituto registrado en #${o.id}`);confirmar();
   });
- const fill=()=>{const it=o.it[+$('sbLin').value];$('sbGr').innerHTML=cfAlts(it).map(g=>`<option value="${esc(g)}">${esc(prod(it[0],g))}</option>`).join('')};
- $('sbLin').onchange=fill;fill();
+ const ok=$('mdOk'),sync=()=>{const v2=[...document.querySelectorAll('.sbSel')].some(s=>s.value);ok.disabled=!v2;ok.style.opacity=v2?'':'.5'};
+ document.querySelectorAll('.sbSel').forEach(s=>s.onchange=sync);sync();
 }
-
 // =====================================================================
 // ASIGNAR RUTAS (CU-10 · RF-09 · RN-09 · RN-10) · solo rol asis
 // RN-10: no se crean ni optimizan rutas. Cada pedido trae la ruta de su cliente (rutaDe); aquí solo se reasigna.
@@ -923,6 +953,13 @@ function openModal(title,bodyHTML,okLabel,onOk){
  m.onclick=e=>{if(e.target===m)closeModal()};
 }
 function closeModal(){const m=$('modal');if(m)m.hidden=true}
+// Modal con mensaje obligatorio (textarea): el botón queda deshabilitado hasta escribirlo; onOk recibe el texto.
+function openMensaje(title,bodyHTML,label,ph,okLabel,onOk){
+ openModal(title,`${bodyHTML}<label class="f">${esc(label)} <span class="req">*</span><textarea id="msTxt" rows="3" placeholder="${esc(ph)}"></textarea></label>`,
+  okLabel,()=>{const m=$('msTxt').value.trim();if(m)onOk(m)});
+ const ok=$('mdOk'),sync=()=>{const v=!!$('msTxt').value.trim();ok.disabled=!v;ok.style.opacity=v?'':'.5'};
+ $('msTxt').oninput=sync;sync();$('msTxt').focus();
+}
 // Modal con motivo obligatorio: el botón queda deshabilitado hasta escribirlo; onOk recibe el motivo.
 function openMotivo(title,bodyHTML,okLabel,onOk){
  openModal(title,`${bodyHTML}<label class="f">Motivo <span style="color:var(--red)">*</span><input id="mtMot" placeholder="Por qué se hace el cambio"></label>`,

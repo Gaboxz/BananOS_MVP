@@ -66,7 +66,8 @@ completo, GPS.
   hs (hoja).
 - Utilidades de `app.js` a reutilizar: `$(id)`, `esc(s)`, `tot(o)`, `fechaLabel(iso)`,
   `diaCorto(iso)`, `DIAS`, `toast(msg)`, `openModal(title, html, okLabel, onOk)`,
-  `openMotivo(title, html, okLabel, onOk(motivo))` (motivo obligatorio), `closeModal()`,
+  `openMotivo(title, html, okLabel, onOk(motivo))` (motivo obligatorio),
+  `openMensaje(title, html, label, placeholder, okLabel, onOk(texto))` (textarea obligatorio), `closeModal()`,
   `openOrder(id)`, `closeDr()`, `hpush(o, texto)`, `saveOrders()`, `nextId()`, `ruTot(lista)`.
 - Render con template strings en innerHTML y eventos con `.onclick = …` después de pintar.
 - SEGURIDAD: todo valor dinámico en innerHTML pasa por `esc()`.
@@ -106,8 +107,9 @@ Pedido (elemento de O):
   ru,                         // 'Ruta N'; por defecto rutaDe(cli), se puede reasignar
   it: [[familia, grado, cantidad], …],
   cf?,                        // cantidad confirmada por línea (mismo orden que it); si no hay = pedida
-  falta?,                     // 'espera' | 'derivado' | 'acuerdo' (faltante sin resolver)
-  acuerdo?,                   // nota del asistente con lo acordado con el cliente
+  falta?,                     // 'espera' | 'derivado' | 'respondido' (faltante sin resolver)
+  deriv?, resp?,              // {msg, hr, autor}: mensaje del jefe al derivar / respuesta del asistente
+  lin?,                       // {índice de línea: 'sust'|'menor'}: no mezclar ambas en una línea
   raw?, obs?,                 // mensaje original / observación interna
   dup?,                       // id del pedido del que es posible duplicado
   late?,                      // 1 = tardío, va en adenda
@@ -169,10 +171,10 @@ Duplicado (RN-11, regla vigente)
 
 Editar, anular y reprogramar (drawer de la Bandeja, solo asis, motivo obligatorio; el jefe de patio
 ve la Bandeja y el detalle del pedido solo para consulta, sin esos botones)
-- Anular: pedido activo → Anulado; se borran falta y acuerdo. No usa stock, no se confirma, no
+- Anular: pedido activo → Anulado; se borran falta, deriv, resp y lin. No usa stock, no se confirma, no
   entra en la hoja; si estaba en la base, sale por adenda ("anulado").
 - Reprogramar: solo al día anterior o al siguiente (dentro de los 3 días), a cualquier hora.
-  Vuelve a Recibido y se borran cf, falta y acuerdo.
+  Vuelve a Recibido y se borran cf, falta, deriv, resp y lin.
 
 Stock diario (CU-05, solo patio)
 - Agrupación: plátanos por familia sin grado ('pex', 'pgr', 'ded'); piña por calibre
@@ -185,12 +187,25 @@ Stock diario (CU-05, solo patio)
 Confirmar (CU-06/07/08/13, solo patio)
 - Disponible = stock efectivo − cantidades confirmadas de pedidos Confirmados o Despachados.
 - Flujo normal en 3 toques (RNF-01): pedido → Confirmar pedido → Confirmar.
-- Faltante (RN-06): al abrir el detalle pasa a Con faltante; "¿Llega fruta en el día?" → espera
-  o derivar al asistente → el asistente marca el acuerdo (nota obligatoria, no cambia cantidades,
-  RN-05) → el patio registra menor cantidad (Con faltante, RN-04) o sustituto de la misma familia
-  y mismas unidades (Modificado) → confirma.
-- "Confirmar todo" confirma solo los pendientes del día con stock suficiente; el resto queda
-  pendiente y se lista el motivo.
+- Faltante (RN-06, RF-08): al abrir el detalle un Recibido sin stock suficiente pasa a Con faltante;
+  "¿Llega fruta en el día?":
+  - Sí → `falta='espera'`; al corregir el stock se vuelve a verificar.
+  - No → "Derivar al asistente" con mensaje OBLIGATORIO (sustituto propuesto o cantidad posible):
+    `falta='derivado'`, `deriv={msg,hr,autor}`. Mientras está derivado no se puede confirmar
+    (tampoco con "Confirmar todo").
+  - El asistente SOLO responde (textarea obligatorio, en el drawer de la Bandeja): `falta='respondido'`,
+    `resp={msg,hr,autor}`. No cambia cantidades, productos ni estados (RN-05). No existe "Marcar
+    acuerdo listo".
+  - Con `falta='respondido'` el jefe de patio registra (una acción por vez, sin mezclar en una línea):
+    - sustituto (RN-04, RN-05): por cada línea con faltante, otro grado/calibre u otro producto con
+      las MISMAS unidades, misma cantidad → Modificado; el original queda en el historial.
+    - menor cantidad (RN-04): entera, ≥ 1 y < pedida, mismo producto → Con faltante.
+    Luego se vuelve a verificar el stock y, si alcanza, Confirmar pedido → Confirmado, y se borran
+    falta, deriv, resp y lin (queda todo en el historial).
+  - Transiciones (State, C3): Recibido → Confirmado | Con faltante; Con faltante → Confirmado |
+    Modificado; Modificado → Confirmado. Un derivado se atiende también después del corte.
+- "Confirmar todo" confirma solo los pendientes del día con stock suficiente y que no estén
+  derivados; el resto queda pendiente y se lista el motivo.
 
 Asignar rutas (CU-10, solo asis; RN-10: no se crean ni optimizan rutas)
 - Un chofer por ruta y día; un chofer no puede estar en dos rutas el mismo día.
