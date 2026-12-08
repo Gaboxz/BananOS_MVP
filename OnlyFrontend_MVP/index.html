@@ -51,11 +51,13 @@
     <div id="roles" class="roles"></div>
 
     <!-- El usuario se autocompleta según el rol elegido -->
-    <label class="f">Usuario<input id="lgUser" type="text" value="" autocomplete="username"></label>
-    <label class="f">Contraseña<input id="lgPass" type="password" value="demo1234" autocomplete="current-password"></label>
+    <!-- Usuario y contraseña se escriben a mano; deben corresponder al rol elegido -->
+    <label class="f">Usuario<input id="lgUser" type="text" value="" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label class="f">Contraseña<input id="lgPass" type="password" value="" autocomplete="off"></label>
 
     <button class="btn" type="submit">Entrar</button>
-    <p class="note">  </p>
+    <!-- Mensaje de error del login (lo escribe el JS) -->
+    <p class="note" id="lgMsg" role="alert" aria-live="polite" style="color:var(--red)"></p>
   </form>
 
 </section>

@@ -6,7 +6,9 @@
 // =====================================================================
 import { DEMO_HOY, DEMO_MANANA, DEMO_PASADO } from '../src/api/clock.js';
 
-const ROLES={asis:{name:'Asistente comercial',user:'gRojas',person:'Gabriel Rojas',desc:'Revisa importados, ingresa pedidos, asigna rutas y adendas',ic:'📋'},patio:{name:'Jefe de patio',user:'mTorres',person:'Marcelo Torres',desc:'Stock diario, confirma pedidos en tablet y registra despacho',ic:'🚚'}};
+// pass: contraseña de demostración, distinta por usuario. SOLO DEMO: en producción la
+// validación va en el backend con contraseñas cifradas, nunca en el código del navegador.
+const ROLES={asis:{name:'Asistente comercial',user:'gRojas',pass:'Rojas.2026',person:'Gabriel Rojas',desc:'Revisa importados, ingresa pedidos, asigna rutas y adendas',ic:'📋'},patio:{name:'Jefe de patio',user:'mTorres',pass:'Torres.2026',person:'Marcelo Torres',desc:'Stock diario, confirma pedidos en tablet y registra despacho',ic:'🚚'}};
 ROLES.asis.ic='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM8 11h8M8 15h6"/><\/svg>';
 ROLES.patio.ic='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7h11v9H2zM13 10h4l4 3v3h-8z"/><circle cx="6" cy="17.5" r="2"/><circle cx="17" cy="17.5" r="2"/><\/svg>';
 

@@ -59,10 +59,26 @@ const nextId=()=>Math.max(1000,...O.map(o=>o.id))+1;
 // =====================================================================
 // LOGIN
 // =====================================================================
-function drawRoles(){$('roles').innerHTML=Object.entries(ROLES).map(([k,r])=>`<button type="button" class="role" data-r="${k}" aria-pressed="${S.role===k}"><span class="ic">${r.ic}</span><b>${r.name}</b><small>${r.desc}</small></button>`).join('');$('lgUser').value=ROLES[S.role].user}
-$('roles').addEventListener('click',e=>{const b=e.target.closest('.role');if(!b)return;S.role=b.dataset.r;drawRoles()});
-$('lgForm').addEventListener('submit',e=>{e.preventDefault();try{localStorage.setItem('bn_role',S.role)}catch(x){}enter()});
-$('logout').onclick=()=>{$('app').hidden=true;$('login').hidden=false;if($('democlock'))$('democlock').hidden=true;location.hash=''};
+// Tarjetas de rol. El usuario y la contraseña NO se rellenan: se escriben a mano.
+function drawRoles(){$('roles').innerHTML=Object.entries(ROLES).map(([k,r])=>`<button type="button" class="role" data-r="${k}" aria-pressed="${S.role===k}"><span class="ic">${r.ic}</span><b>${r.name}</b><small>${r.desc}</small></button>`).join('')}
+$('roles').addEventListener('click',e=>{const b=e.target.closest('.role');if(!b)return;S.role=b.dataset.r;$('lgMsg').textContent='';drawRoles()});
+// Validación de login: usuario y contraseña correctos (cada usuario tiene la suya) y que el
+// usuario corresponda al rol elegido. El usuario no distingue mayúsculas; la contraseña sí.
+function validarLogin(user,pass){
+ const u=user.trim().toLowerCase();
+ if(!u||!pass)return 'Ingresa usuario y contraseña.';
+ const k=Object.keys(ROLES).find(x=>ROLES[x].user.toLowerCase()===u);
+ if(!k||ROLES[k].pass!==pass)return 'Usuario o contraseña incorrectos.';
+ if(k!==S.role)return `Este usuario no corresponde al rol ${ROLES[S.role].name}. Elige el rol ${ROLES[k].name}.`;
+ return '';
+}
+$('lgForm').addEventListener('submit',e=>{e.preventDefault();
+ const err=validarLogin($('lgUser').value,$('lgPass').value);$('lgMsg').textContent=err;
+ if(err){$('lgPass').value='';$('lgPass').focus();return}
+ try{localStorage.setItem('bn_role',S.role)}catch(x){}
+ $('lgPass').value='';enter()});
+$('logout').onclick=()=>{$('app').hidden=true;$('login').hidden=false;if($('democlock'))$('democlock').hidden=true;
+ $('lgUser').value='';$('lgPass').value='';$('lgMsg').textContent='';location.hash=''};
 function enter(){$('login').hidden=true;$('app').hidden=false;mountDemoClock();$('whoName').textContent=ROLES[S.role].person+' · '+ROLES[S.role].name;if(!location.hash||!SCREENS.some(s=>'#'+s.id===location.hash))location.hash='bandeja';else route()}
 
 // =====================================================================
