@@ -5,7 +5,7 @@
 //  { 'YYYY-MM-DD': { items:{<clave>:cantidad}, hr:'HH:MM', autor:'…', hist:[[hr,texto,autor],…] } }
 // =====================================================================
 import { FAM, O, prod, unidad } from '../../js/data.js';
-import { getNow } from './clock.js';
+import { getNow, yesterday } from './clock.js';
 
 const LS_STOCK='bn_stock';
 
@@ -41,6 +41,19 @@ function asignado(fecha){
  return a;
 }
 
+// --- Saldo que pasa de un día al siguiente -------------------------
+// El stock se mantiene: lo que sobra un día (stock − asignado) queda disponible al día siguiente.
+// Ej.: lunes 800 cajas y salen 120 → martes parte con 680 si no se ingresa otro valor.
+// Saldo que llega a `fecha` desde el día anterior: {clave: cantidad ≥ 0}.
+function arrastre(fecha){
+ const prev=yesterday(fecha);if(!prev)return {};
+ const ef=stockEfectivo(prev),asg=asignado(prev),r={};
+ Object.entries(ef).forEach(([k,n])=>{r[k]=Math.max(0,n-(asg[k]?asg[k].cant:0))});
+ return r;
+}
+// Stock efectivo de una fecha: lo guardado ese día manda; lo que no se guardó usa el saldo del día anterior.
+function stockEfectivo(fecha){return {...arrastre(fecha),...((mem[fecha]||{}).items||{})}}
+
 // Cambios antes → después, en orden de catálogo: [[clave, nombre, antesTxt, despuesTxt], …].
 const txt=(k,n)=>n===undefined||n===''?'—':`${n.toLocaleString('es-CL')} ${unidadStock(k,n)}`;
 function diffStock(antes={},despues={}){
@@ -63,5 +76,5 @@ function resetStock(){mem={};try{localStorage.removeItem(LS_STOCK)}catch(e){}}
 
 export {
  LS_STOCK, claveStock, nombreStock, unidadStock, filasStock,
- getStock, saveStock, asignado, diffStock, resetStock,
+ getStock, saveStock, asignado, diffStock, resetStock, arrastre, stockEfectivo,
 };

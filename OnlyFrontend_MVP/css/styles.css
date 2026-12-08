@@ -977,21 +977,9 @@ button.stat[aria-pressed=true]{box-shadow:inset 0 -3px 0 var(--red)}
 
 /* =====================================================================
    16. ASIGNAR RUTAS (CU-10 · RF-09 · RN-09)
-   Una tarjeta por ruta: chofer, totales y pedidos. En ≤760px una columna.
+   Estilos base de la tarjeta de ruta: título, selector de chofer y textos.
+   La distribución (fila por ruta + mini-tarjetas) está en la sección 17.
    ===================================================================== */
-.rgrid{
-  display:grid;
-  grid-template-columns:repeat(auto-fill,minmax(320px,1fr));
-  gap:16px;
-}
-.rcard{
-  display:grid;
-  gap:10px;
-  align-content:start;
-  border:1px solid var(--line);
-  border-radius:12px;
-  padding:16px 18px;
-}
 .rcard h3{
   margin:0;
   font-size:17px;
@@ -1007,27 +995,208 @@ button.stat[aria-pressed=true]{box-shadow:inset 0 -3px 0 var(--red)}
   font-size:16px;                        /* 16px evita el zoom automático en iOS */
   min-height:44px;
 }
-.rlist{                                  /* pedidos de la ruta */
-  list-style:none;
-  margin:0;
-  padding:0;
-  font-size:14px;
-}
-.rlist li{
-  display:grid;
-  grid-template-columns:1fr auto auto;
-  gap:8px;
-  align-items:center;
-  padding:8px 0;
-  border-top:1px solid var(--line);
-}
-.rlist small{
+.rlist small{                            /* cantidad del pedido */
   display:block;
   color:var(--mut);
   font-size:13px;
 }
-.rpend>span{opacity:.6}                  /* aún no confirmado: la hoja de ruta no lo tomará (RF-09) */
+
+
+/* =====================================================================
+   17. ASIGNAR RUTAS · DISTRIBUCIÓN EN FILAS
+   Una fila por ruta a todo el ancho: info de la ruta a la izquierda (~280px)
+   y sus pedidos como mini-tarjetas a la derecha. En ≤760px, una columna.
+   ===================================================================== */
+.rgrid{                                  /* filas apiladas: Ruta 1, Ruta 2, … */
+  display:grid;
+  gap:12px;
+}
+.rcard{                                  /* una fila por ruta */
+  display:grid;
+  grid-template-columns:280px minmax(0,1fr);
+  gap:16px 24px;
+  align-items:start;
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:16px 18px;
+}
+.rcard>*{min-width:0}                    /* evita scroll horizontal */
+.rinfo{                                  /* izquierda: título, chofer y totales */
+  display:grid;
+  gap:10px;
+  align-content:start;
+}
+.rlist{                                  /* derecha: pedidos uno al lado del otro */
+  list-style:none;
+  margin:0;
+  padding:0;
+  font-size:14px;
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));
+  gap:10px;
+}
+.rlist li{                               /* mini-tarjeta de pedido */
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  min-width:0;
+  padding:10px 12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--panel);
+}
+.rtx{overflow-wrap:anywhere}             /* "#id · cliente" + cantidad */
+.rpie{                                   /* estado y "Mover" en los extremos */
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  margin-top:auto;
+}
+.rpend .rtx,
+.rpend .st{opacity:.6}                   /* aún no confirmado: la hoja de ruta no lo tomará (RF-09) */
 
 @media(max-width:760px){
-  .rgrid{grid-template-columns:1fr}
+  .rcard{grid-template-columns:1fr}      /* info de la ruta arriba, pedidos abajo */
+}
+
+
+
+/* =====================================================================
+   18. HOJA DE RUTA (CU-11 · CU-12 · CU-14)
+   Lista de rutas (izq.) + hoja tipo documento (centro) + cambios y versiones (der.).
+   En ≤1100px el lateral baja; en ≤760px una columna. Incluye @media print.
+   ===================================================================== */
+.hjpg h3{
+  font-size:15px;
+  margin:20px 0 8px;
+}
+.hjbar{                                  /* estado de la versión base + acciones */
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+  padding:10px 14px;
+  margin-bottom:12px;
+  border-radius:10px;
+  background:var(--panel);
+  border:1px solid var(--line);
+  font-weight:600;
+}
+.hjbar>span:first-child{flex:1 1 220px}
+.hjbar .chip{min-height:44px}
+.hjpend{margin:0 0 12px}                 /* pedidos que no entran en la base */
+.hjwrap{
+  display:grid;
+  grid-template-columns:240px minmax(0,1fr) 300px;
+  gap:20px;
+  align-items:start;
+}
+.hjwrap>*{min-width:0}                   /* evita scroll horizontal */
+.hjru{                                   /* ruta de la lista */
+  display:block;
+  width:100%;
+  min-height:52px;
+  margin-bottom:6px;
+  padding:10px 12px;
+  text-align:left;
+  border:1.5px solid var(--line);
+  border-radius:10px;
+  background:var(--bg);
+  cursor:pointer;
+}
+.hjru:hover{border-color:var(--leaf)}
+.hjru[aria-current=true]{
+  border-color:var(--ink);
+  background:var(--panel);
+}
+.hjru small{
+  display:block;
+  color:var(--mut);
+  font-size:13px;
+}
+.hjru.sin{border-color:var(--red)}       /* ruta sin chofer */
+.hjru.sin small{color:var(--red)}
+.hjdoc{                                  /* hoja con aspecto de documento */
+  border:1px solid var(--line);
+  border-radius:4px;
+  padding:24px;
+  background:var(--bg);
+  box-shadow:0 3px 0 var(--line);
+}
+.hjdhead{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-start;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-bottom:12px;
+  padding-bottom:12px;
+  border-bottom:2px solid var(--ink);
+}
+.hjdhead h2{
+  margin:2px 0 4px;
+  font-size:24px;
+  letter-spacing:-.02em;
+}
+.hjdhead p{margin:0}
+.hjdoc td{vertical-align:middle}
+.hjad{                                   /* una adenda dentro de la hoja */
+  border-top:1px solid var(--line);
+  padding:10px 0;
+}
+.hjad ul{
+  margin:6px 0 0;
+  padding-left:18px;
+  font-size:14px;
+}
+.hjad li{margin:4px 0}
+.hjside{                                 /* cambios después del corte + versiones */
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:16px 18px;
+  background:var(--panel);
+}
+.hjside h3:first-child{margin-top:0}
+.hjside .btn{
+  width:100%;
+  margin-top:10px;
+}
+
+/* Barra demo: selector de día simulado */
+.democlock select{
+  padding:5px 8px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:14px;
+}
+
+@media(max-width:1100px){
+  .hjwrap{grid-template-columns:240px minmax(0,1fr)}
+  .hjside{grid-column:1/-1}              /* el lateral baja bajo la hoja */
+}
+@media(max-width:760px){
+  .hjwrap{grid-template-columns:1fr}
+  .hjdoc{padding:16px}
+}
+
+/* Imprimir / PDF: solo la hoja de la ruta seleccionada (base + adendas), en blanco y negro */
+@media print{
+  :root{
+    color-scheme:light;
+    --bg:#fff;--ink:#000;--mut:#444;--line:#999;--panel:#fff;
+    --leaf:#000;--red:#000;--blue:#000;--wa:#000;--amber:#000;
+  }
+  header.top,#democlock,#toast,#modal,#scrim,#drawer,
+  .hjpg>.head,#hjDays,.hjbar,.hjpend,.hjlist,.hjside,.hjdoc button{display:none!important}
+  main{padding:0!important}
+  .hjwrap{display:block}
+  .hjdoc{
+    border:0;
+    box-shadow:none;
+    padding:0;
+  }
+  .scroll{overflow:visible}
+  .stack thead{display:table-header-group!important}
 }

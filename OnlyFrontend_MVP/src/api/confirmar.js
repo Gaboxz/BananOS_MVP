@@ -7,19 +7,19 @@
 //  - acuerdo: nota del asistente con lo acordado con el cliente.
 // =====================================================================
 import { O } from '../../js/data.js';
-import { claveStock, getStock } from './stock.js';   // misma agrupación que Stock diario
+import { claveStock, stockEfectivo } from './stock.js';   // misma agrupación que Stock diario
 
 // Cantidades confirmadas de un pedido (o la pedida si aún no hay cf válido).
 function cfDe(o){return Array.isArray(o.cf)&&o.cf.length===o.it.length?o.cf.slice():o.it.map(i=>i[2])}
 
 // Disponible de una clave para una fecha (CU-07):
-// stock guardado − suma de cf de pedidos 'Confirmado' de esa fecha (excluye exceptId).
-// Devuelve null si no hay stock ingresado para esa clave.
+// stock efectivo (guardado o saldo del día anterior) − suma de cf de pedidos 'Confirmado' de esa fecha (excluye exceptId).
+// Devuelve null si no hay stock ingresado ni saldo para esa clave.
 function disponible(fecha,clave,exceptId){
- const s=getStock(fecha);if(!s||s.items[clave]===undefined)return null;
+ const ef=stockEfectivo(fecha);if(ef[clave]===undefined)return null;
  const usado=O.filter(o=>o.fecha===fecha&&o.st==='Confirmado'&&o.id!==exceptId)
   .reduce((a,o)=>{const c=cfDe(o);return a+o.it.reduce((b,it,i)=>b+(claveStock(it[0],it[1])===clave?c[i]:0),0)},0);
- return s.items[clave]-usado;
+ return ef[clave]-usado;
 }
 
 // Verificación de stock de un pedido (CU-07). conf = cantidades a confirmar por línea.

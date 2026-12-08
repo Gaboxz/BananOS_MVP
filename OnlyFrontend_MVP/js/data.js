@@ -16,7 +16,14 @@ const SCREENS=[
  {id:'stock',label:'Stock diario',roles:['patio'],cu:'CU-05',ready:true},
  {id:'confirmar',label:'Confirmar',roles:['patio'],cu:'CU-06, CU-08, CU-13',ready:true},
  {id:'rutas',label:'Asignar rutas',roles:['asis'],cu:'CU-10',ready:true},
- {id:'hoja',label:'Hoja de ruta',roles:['asis','patio'],cu:'CU-11, CU-12, CU-14'}];
+ {id:'hoja',label:'Hoja de ruta',roles:['patio'],cu:'CU-11, CU-12, CU-14',ready:true}];
+
+// --- Roles de las acciones de Hoja de ruta (CU-11 / CU-12 / CU-14) ----
+// El asistente comercial no ve la Hoja de ruta: todas las acciones quedan en el jefe de patio.
+// Cambia estas constantes (y roles de 'hoja' en SCREENS) si se reparten distinto.
+const GENERADOR_BASE='patio';   // Generar versión base (CU-11)
+const EMISOR_ADENDA='patio';    // Emitir adenda numerada (CU-12)
+const DESPACHADOR='patio';      // Marcar Despachado (CU-14)
 
 const CH={portal:{n:'Portal',c:'var(--blue)'},correo:{n:'Correo',c:'var(--amber)'},wa:{n:'WhatsApp',c:'var(--wa)'},manual:{n:'Manual',c:'var(--mut)'},tel:{n:'Teléfono',c:'var(--mut)'}};
 const ST={Recibido:'var(--blue)','Con faltante':'var(--red)',Modificado:'var(--amber)',Confirmado:'var(--leaf)',Despachado:'var(--mut)'};
@@ -59,6 +66,7 @@ function medida(fam,grado,n){
 }
 
 // --- Catálogo de clientes: nombre + ruta asociada --------------------
+// Regla de los datos de ejemplo: un cliente que envía por portal no envía por correo (y viceversa).
 const CLI=[
  {id:'c01',n:'SuperAhorro Maipú (local 14)',ru:'Ruta 3'},
  {id:'c02',n:'SuperAhorro Puente Alto (local 22)',ru:'Ruta 5'},
@@ -69,7 +77,13 @@ const CLI=[
  {id:'c07',n:'Supermercado El Trébol (Ñuñoa)',ru:'Ruta 4'},
  {id:'c08',n:'Supermercado El Trébol (La Florida)',ru:'Ruta 5'},
  {id:'c09',n:'Frutas Hnos. Rojas (La Vega)',ru:'Ruta 7'},
- {id:'c10',n:'Minimarket La Esquina (Macul)',ru:'Ruta 6'}];
+ {id:'c10',n:'Minimarket La Esquina (Macul)',ru:'Ruta 6'},
+ // clientes que envían por correo
+ {id:'c11',n:'Casino Alimentos Norte (Quilicura)',ru:'Ruta 1'},
+ {id:'c12',n:'Hotel Plaza Pudahuel (cocina)',ru:'Ruta 2'},
+ {id:'c13',n:'Verdulería El Huerto (Maipú)',ru:'Ruta 3'},
+ {id:'c14',n:'Almacén Doña Rosa (Recoleta)',ru:'Ruta 7'},
+ {id:'c15',n:'Distribuidora Frutícola Sur (Lo Valledor)',ru:'Ruta 8'}];
 
 // Ruta por defecto de un cliente según su nombre (o '' si no está en catálogo).
 function rutaDe(nombre){const c=CLI.find(x=>x.n===nombre);return c?c.ru:''}
@@ -103,31 +117,39 @@ const CHOFERES=[
  {id:'ch13',nombre:'Ricardo Salinas',tipo:'externo',patente:'LJTX-68'}];
 
 // --- Pedidos de ejemplo (con fecha de entrega ISO) -------------------
+// oc: número de orden de compra (10 dígitos). Obligatorio en todo pedido que llega por portal;
+// opcional en correo (cuando el cliente adjunta su OC).
 const O=[
- {id:1041,cli:'SuperAhorro Maipú (local 14)',ch:'portal',hr:'09:12',fecha:DEMO_MANANA,st:'Confirmado',ru:'Ruta 3',it:[['pex','3',60],['pina','6',12]],raw:'Archivo: pedidos_superahorro_0112.xlsx (formato B)\nFila 7 · LOCAL 14 · COD 10021 PLATANO EXTRA G3 · 60 CJ\nFila 8 · LOCAL 14 · COD 20410 PIÑA CALIBRE 6 · 12 BJ'},
- {id:1042,cli:'SuperAhorro Puente Alto (local 22)',ch:'portal',hr:'09:12',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 5',it:[['pex','3',45],['pgr','4',20]],raw:'Archivo: pedidos_superahorro_0112.xlsx (formato B)\nFila 9 · LOCAL 22 · COD 10021 PLATANO EXTRA G3 · 45 CJ\nFila 10 · LOCAL 22 · COD 10022 PLATANO GRANEL G4 · 20 CJ'},
- {id:1043,cli:'CD Mercamax Quilicura',ch:'portal',hr:'10:05',fecha:DEMO_MANANA,st:'Con faltante',ru:'Ruta 1',it:[['pex','3',240]],raw:'Archivo: OC_44871.csv (formato D)\nsku;descripcion;cajas\n7801;PLATANO EXTRA G3;240'},
+ {id:1041,cli:'SuperAhorro Maipú (local 14)',ch:'portal',oc:'3918405726',hr:'09:12',fecha:DEMO_MANANA,st:'Confirmado',ru:'Ruta 3',it:[['pex','3',60],['pina','6',12]],raw:'Archivo: pedidos_superahorro_0112.xlsx (formato B)\nN° OC: 3918405726\nFila 7 · LOCAL 14 · COD 10021 PLATANO EXTRA G3 · 60 CJ\nFila 8 · LOCAL 14 · COD 20410 PIÑA CALIBRE 6 · 12 BJ'},
+ {id:1042,cli:'SuperAhorro Puente Alto (local 22)',ch:'portal',oc:'5027713948',hr:'09:12',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 5',it:[['pex','3',45],['pgr','4',20]],raw:'Archivo: pedidos_superahorro_0112.xlsx (formato B)\nN° OC: 5027713948\nFila 9 · LOCAL 22 · COD 10021 PLATANO EXTRA G3 · 45 CJ\nFila 10 · LOCAL 22 · COD 10022 PLATANO GRANEL G4 · 20 CJ'},
+ {id:1043,cli:'CD Mercamax Quilicura',ch:'portal',oc:'8641029375',hr:'10:05',fecha:DEMO_MANANA,st:'Con faltante',ru:'Ruta 1',it:[['pex','3',240]],raw:'Archivo: OC_8641029375.csv (formato D)\nN° OC: 8641029375\nsku;descripcion;cajas\n7801;PLATANO EXTRA G3;240'},
  {id:1044,cli:'Frutería Don Luis (La Vega, puesto 23)',ch:'wa',hr:'11:40',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 7',it:[['pgr','4',30],['barr','',15]],raw:'+56 9 5555 0123 · 11:40\n"Buenas, para mañana 30 cajas de granel y 15 de barraganete porfa 🙏"'},
  {id:1045,cli:'Comercial Las Palmas (Lo Valledor)',ch:'wa',hr:'12:18',fecha:DEMO_MANANA,st:'Modificado',ru:'Ruta 8',it:[['pina','8',40]],raw:'+56 9 5555 0456 · 12:18\n"Hola, 40 bandejas de piña calibre 8 para mañana"\n(foto adjunta: nota escrita a mano)'},
  {id:1046,cli:'Supermercado El Trébol (Ñuñoa)',ch:'correo',hr:'13:02',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 4',it:[['pex','2',25],['pina','7',8]],raw:'De: compras@eltrebol.example\nAsunto: Pedido semana 49 – Ñuñoa\n\nEstimados, adjunto pedido para el martes:\n- Plátano extra grado 2: 25 cajas\n- Piña calibre 7: 8 bandejas\nSaludos, Paula R.'},
  {id:1047,cli:'CD Mercamax Lo Aguirre',ch:'correo',hr:'13:45',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 2',it:[['pex','3',180],['pina','10',60]],raw:'De: abastecimiento@mercamax.example\nAsunto: OC 44902\nAdjunto: OC_44902.pdf (leído con pdfplumber)\n\nPLATANO EXTRA G3 180 CJ · PIÑA CALIBRE 10 60 CJ'},
- {id:1048,cli:'SuperAhorro Maipú (local 14)',ch:'correo',hr:'14:10',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 3',it:[['pex','3',60]],dup:1041,raw:'De: local14@superahorro.example\nAsunto: RE: pedido plátano\n\nConfirmo 60 cajas de plátano extra grado 3 para mañana.'},
+ {id:1048,cli:'SuperAhorro Maipú (local 14)',ch:'portal',oc:'3918405726',hr:'14:10',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 3',it:[['pex','3',60]],dup:1041,raw:'Archivo: pedidos_superahorro_0112_v2.xlsx (formato B) · archivo subido de nuevo\nN° OC: 3918405726\nFila 7 · LOCAL 14 · COD 10021 PLATANO EXTRA G3 · 60 CJ'},
  {id:1049,cli:'Frutas Hnos. Rojas (La Vega)',ch:'manual',hr:'14:35',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 7',it:[['pgr','4',20]],raw:'Ingresado por Carla Valdés\nNota: pedido de palabra por teléfono.'},
  {id:1050,cli:'Minimarket La Esquina (Macul)',ch:'wa',hr:'15:20',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 6',it:[['ded','2',10],['barr','',5]],raw:'+56 9 5555 0789 · 15:20\n"10 de dedos grado 2 y 5 barraganete, gracias"'},
- {id:1051,cli:'Supermercado El Trébol (La Florida)',ch:'portal',hr:'15:48',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 5',it:[['pina','12',35]],raw:'Archivo: trebol_lf_0112.xls (formato A)\nPIÑA CALIBRE 12 · 35 CJ'},
+ {id:1051,cli:'Supermercado El Trébol (La Florida)',ch:'portal',oc:'6152987430',hr:'15:48',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 5',it:[['pina','12',35]],raw:'Archivo: trebol_lf_0112.xls (formato A)\nN° OC: 6152987430\nPIÑA CALIBRE 12 · 35 CJ'},
  {id:1052,cli:'Comercial Las Palmas (Lo Valledor)',ch:'wa',hr:'16:52',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 8',it:[['pgr','4',25]],late:1,raw:'+56 9 5555 0456 · 16:52\n"Se me olvidó, súmame 25 de granel porfa"'},
- {id:1053,cli:'CD Mercamax Quilicura',ch:'correo',hr:'17:15',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 1',it:[['pina','14',40]],late:1,raw:'De: abastecimiento@mercamax.example\nAsunto: Adicional OC 44871\n\nAgregar 40 cajas piña calibre 14.'},
+ {id:1053,cli:'CD Mercamax Quilicura',ch:'portal',oc:'2790364815',hr:'17:15',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 1',it:[['pina','14',40]],late:1,raw:'Archivo: OC_2790364815.csv (formato D) · adicional a OC 8641029375\nN° OC: 2790364815\nsku;descripcion;cajas\n7820;PIÑA CALIBRE 14;40'},
  // --- entrega HOY (lunes 30-11) ---
- {id:1035,cli:'SuperAhorro Puente Alto (local 22)',ch:'portal',hr:'ayer',fecha:DEMO_HOY,st:'Despachado',ru:'Ruta 5',it:[['pex','3',50]],raw:'Archivo: pedidos_superahorro_3011.xlsx (formato B)'},
+ {id:1035,cli:'SuperAhorro Puente Alto (local 22)',ch:'portal',oc:'4483017269',hr:'ayer',fecha:DEMO_HOY,st:'Despachado',ru:'Ruta 5',it:[['pex','3',50]],raw:'Archivo: pedidos_superahorro_3011.xlsx (formato B)\nN° OC: 4483017269'},
  {id:1036,cli:'Frutería Don Luis (La Vega, puesto 23)',ch:'wa',hr:'08:05',fecha:DEMO_HOY,st:'Despachado',ru:'Ruta 7',it:[['pgr','4',18]],raw:'+56 9 5555 0123 · 08:05\n"Para hoy 18 de granel, gracias"'},
  {id:1037,cli:'Minimarket La Esquina (Macul)',ch:'manual',hr:'09:10',fecha:DEMO_HOY,st:'Confirmado',ru:'Ruta 6',it:[['pina','8',12]],raw:'Ingresado por Carla Valdés\nNota: pedido de palabra por teléfono.'},
  // --- entrega PASADO MAÑANA (miércoles 02-12) ---
  {id:1054,cli:'CD Mercamax Lo Aguirre',ch:'correo',hr:'11:20',fecha:DEMO_PASADO,st:'Recibido',ru:'Ruta 2',it:[['pex','3',120],['pina','12',40]],raw:'De: abastecimiento@mercamax.example\nAsunto: OC 45010 (miércoles)\n\nPLATANO EXTRA G3 120 CJ · PIÑA CALIBRE 12 40 CJ'},
- {id:1055,cli:'Supermercado El Trébol (Ñuñoa)',ch:'portal',hr:'12:40',fecha:DEMO_PASADO,st:'Recibido',ru:'Ruta 4',it:[['pgr','4',22]],raw:'Archivo: trebol_nunoa_0212.xls (formato A)\nPLATANO GRANEL G4 · 22 CJ'}];
+ {id:1055,cli:'Supermercado El Trébol (Ñuñoa)',ch:'correo',hr:'12:40',fecha:DEMO_PASADO,st:'Recibido',ru:'Ruta 4',it:[['pgr','4',22]],raw:'De: compras@eltrebol.example\nAsunto: Pedido miércoles – Ñuñoa\n\nEstimados, para el miércoles:\n- Plátano granel grado 4: 22 cajas\nSaludos, Paula R.'},
+ // --- clientes nuevos por correo (3 adjuntan OC) ---
+ {id:1056,cli:'Casino Alimentos Norte (Quilicura)',ch:'correo',oc:'9034718256',hr:'10:30',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 1',it:[['pex','4',30],['pina','10',10]],raw:'De: compras@alimentosnorte.example\nAsunto: OC 9034718256 – Casino Quilicura\nAdjunto: OC_9034718256.pdf\n\nPLATANO EXTRA G4 30 CJ · PIÑA CALIBRE 10 10 CJ'},
+ {id:1057,cli:'Hotel Plaza Pudahuel (cocina)',ch:'correo',oc:'1867350942',hr:'11:05',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 2',it:[['pex','2',12],['pina','12',6]],raw:'De: economato@hotelplaza.example\nAsunto: Orden de compra N° 1867350942\n\nPara mañana:\n- Plátano extra grado 2: 12 cajas\n- Piña calibre 12: 6 cajas\nAtte., Jefe de cocina'},
+ {id:1058,cli:'Distribuidora Frutícola Sur (Lo Valledor)',ch:'correo',oc:'5709261384',hr:'12:50',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 8',it:[['pgr','3',50],['barr','',20]],raw:'De: pedidos@fruticolasur.example\nAsunto: OC 5709261384\nAdjunto: OC_5709261384.xlsx\n\nPLATANO GRANEL G3 50 CJ · BARRAGANETE 20 CJ'},
+ {id:1059,cli:'Almacén Doña Rosa (Recoleta)',ch:'correo',hr:'13:30',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 7',it:[['ded','3',8]],raw:'De: almacen.donarosa@correo.example\nAsunto: pedido\n\nHola, me mandan 8 cajas de dedos grado 3 para mañana. Gracias, Rosa.'},
+ {id:1060,cli:'Verdulería El Huerto (Maipú)',ch:'correo',hr:'10:15',fecha:DEMO_PASADO,st:'Recibido',ru:'Ruta 3',it:[['pgr','4',15],['pina','6',6]],raw:'De: elhuerto.maipu@correo.example\nAsunto: Pedido miércoles\n\n15 cajas de plátano granel grado 4 y 6 bandejas de piña calibre 6. Saludos.'}];
 
 const HIST={1043:[['10:05','Importado desde portal (formato D)','Sistema'],['07:20','Stock plátano extra G3: 1.950 cajas; asignadas 2.010. Faltan 60','Sistema'],['07:31','Con faltante: 240 → 180 cajas plátano extra G3. Derivado a asistente','Jorge Muñoz']],1045:[['12:18','Capturado desde WhatsApp','Sistema'],['12:25','Cliente acepta sustituto: calibre 6 → calibre 8 (40 bandejas)','Carla Valdés']],1041:[['09:12','Importado desde portal (formato B)','Sistema'],['07:05','Confirmado sin cambios','Jorge Muñoz']]};
 
 // Historial de un pedido (o el de por defecto según su canal).
 const histDe=o=>HIST[o.id]||[[o.hr,o.ch==='manual'||o.ch==='tel'?'Ingresado manualmente':'Capturado desde '+CH[o.ch].n,'Sistema']];
 
-export { ROLES, SCREENS, CH, ST, FAM, CLI, RUTAS, CHOFERES, O, HIST, prod, unidad, medida, rutaDe, histDe };
+export { ROLES, SCREENS, GENERADOR_BASE, EMISOR_ADENDA, DESPACHADOR, CH, ST, FAM, CLI, RUTAS, CHOFERES, O, HIST, prod, unidad, medida, rutaDe, histDe };

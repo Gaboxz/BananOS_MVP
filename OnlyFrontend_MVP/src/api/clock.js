@@ -57,7 +57,19 @@ function tomorrow(fromISO = getToday()) {
   return i >= 0 && i < seq.length - 1 ? seq[i + 1] : DEMO_MANANA;
 }
 
+// Simular el día de "hoy" (modo demo). Solo acepta los 3 días del demo.
+function setToday(iso) {
+  if ([DEMO_HOY, DEMO_MANANA, DEMO_PASADO].includes(iso)) clock.fecha = iso;
+}
+
+// Fecha ISO del día anterior dentro de los 3 días del demo (o null si no hay).
+function yesterday(fromISO = getToday()) {
+  const seq = [DEMO_HOY, DEMO_MANANA, DEMO_PASADO];
+  const i = seq.indexOf(fromISO);
+  return i > 0 ? seq[i - 1] : null;
+}
+
 export {
   DEMO_HOY, DEMO_MANANA, DEMO_PASADO, CORTE_MIN,
-  getToday, getNow, getNowMinutes, pastCutoff, setNow, tomorrow,
+  getToday, getNow, getNowMinutes, pastCutoff, setNow, setToday, tomorrow, yesterday,
 };

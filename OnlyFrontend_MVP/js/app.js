@@ -2,11 +2,12 @@
 // LOGICA DE LA INTERFAZ
 // Importa los datos de ejemplo desde data.js y el reloj desde src/api/clock.js
 // =====================================================================
-import { ROLES, SCREENS, CH, ST, FAM, CLI, RUTAS, CHOFERES, O, HIST, prod, unidad, medida, rutaDe, histDe } from './data.js';
-import { DEMO_HOY, DEMO_MANANA, DEMO_PASADO, getToday, getNow, pastCutoff, setNow, tomorrow } from '../src/api/clock.js';
-import { nombreStock, unidadStock, filasStock, getStock, saveStock, asignado, diffStock, resetStock } from '../src/api/stock.js';
+import { ROLES, SCREENS, GENERADOR_BASE, EMISOR_ADENDA, DESPACHADOR, CH, ST, FAM, CLI, RUTAS, CHOFERES, O, HIST, prod, unidad, medida, rutaDe, histDe } from './data.js';
+import { DEMO_HOY, DEMO_MANANA, DEMO_PASADO, getToday, getNow, getNowMinutes, pastCutoff, setNow, setToday, tomorrow, yesterday } from '../src/api/clock.js';
+import { nombreStock, unidadStock, filasStock, getStock, saveStock, asignado, diffStock, resetStock, arrastre } from '../src/api/stock.js';
 import { cfDe, verificar, planConfirmarTodo } from '../src/api/confirmar.js';
 import { PC_TXT, postCorte, getAsig, setChofer, choferDe, moverPedido, resetAsig } from '../src/api/rutas.js';
+import { SALIDA_MIN, getHoja, armarHoja, pendientes, vigente, cambiosPendientes, despachable, generarBase, emitirAdenda, despachar, resetHojas } from '../src/api/hoja.js';
 
 // --- Estado de la interfaz -------------------------------------------
 let S={role:'asis',f:{ch:'todos',st:'todos',ru:'todas',q:'',flag:''},fecha:DEMO_MANANA};
@@ -20,6 +21,8 @@ let sk=null;
 let cfs=null;
 // Estado de Asignar rutas (null = fuera de la pantalla): {fecha, err:{ruta,msg}|null}.
 let rs=null;
+// Estado de Hoja de ruta (null = fuera de la pantalla): {fecha, sel:'Ruta N'|null}.
+let hs=null;
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -27,10 +30,10 @@ const tot=o=>o.it.reduce((a,b)=>a+b[2],0);
 const kg=n=>(n*18).toLocaleString('es-CL');
 
 // Días del demo y su etiqueta.
-const DIAS=[
- {iso:DEMO_HOY,label:'Hoy · lunes 30-11'},
- {iso:DEMO_MANANA,label:'Mañana · martes 01-12'},
- {iso:DEMO_PASADO,label:'Pasado · miércoles 02-12'}];
+// La etiqueta (Hoy / Mañana / …) se calcula respecto del día simulado en la barra demo.
+const DIA_NOM={[DEMO_HOY]:'lunes 30-11',[DEMO_MANANA]:'martes 01-12',[DEMO_PASADO]:'miércoles 02-12'};
+const DIA_REL={'-2':'Anteayer','-1':'Ayer','0':'Hoy','1':'Mañana','2':'Pasado'};
+const DIAS=[DEMO_HOY,DEMO_MANANA,DEMO_PASADO].map((iso,i,a)=>({iso,get label(){return `${DIA_REL[i-a.indexOf(getToday())]} · ${DIA_NOM[iso]}`}}));
 const fechaLabel=iso=>{const d=DIAS.find(x=>x.iso===iso);return d?d.label:iso};
 const fechaCorta=iso=>iso.split('-').reverse().slice(0,2).join('-'); // 2026-12-01 → 01-12
 
@@ -71,12 +74,14 @@ function route(){const id=location.hash.slice(1)||'bandeja';const my=SCREENS.fil
  if(sc.id!=='stock')sk=null;
  if(sc.id!=='confirmar')cfs=null;
  if(sc.id!=='rutas')rs=null;
+ if(sc.id!=='hoja')hs=null;
  if(sc.id==='bandeja'){draft=null;bandeja();}
  else if(sc.id==='nuevo'){orderForm(draft&&draft.id?draft.id:null);}
  else if(sc.id==='stock'){stock();}
  else if(sc.id==='confirmar'){confirmar();}
  else if(sc.id==='rutas'){rutas();}
- else $('view').innerHTML=`<div class="head"><div><h1>${sc.label}</h1><p>${sc.cu}</p></div></div><div class="soon"><b>Próximo paso del demo</b>Esta pantalla se construye en la siguiente iteración.</div>`;
+ else if(sc.id==='hoja'){hoja();}
+ else $('view').innerHTML=`<div class="head"><div><h1>${sc.label}</h1></div></div><div class="soon"><b>Próximo paso del demo</b>Esta pantalla se construye en la siguiente iteración.</div>`;
 }
 addEventListener('hashchange',()=>{if(!$('app').hidden)route()});
 
@@ -87,8 +92,11 @@ function bandeja(){
  const dia=S.fecha;
  const list=O.filter(o=>o.fecha===dia);
  // total por (familia,grado) presentes en el día, con su unidad (caja/bandeja)
- const sum={};list.forEach(o=>o.it.forEach(([f,g,n])=>{const k=f+'|'+g;sum[k]=(sum[k]||0)+n}));
- const prodStats=Object.keys(sum).map(k=>{const[f,g]=k.split('|');const c=sum[k];return[prod(f,g),c,unidad(f,g,c)]});
+ // resumen fijo: plátano total (extra + granel + dedos), piña por calibre y barraganete
+ const sumF=fn=>list.reduce((a,o)=>a+o.it.reduce((b,[f,g,n])=>b+(fn(f,g)?n:0),0),0);
+ const prodStats=[['Plátano total',sumF(f=>['pex','pgr','ded'].includes(f)),'cajas'],
+  ...FAM.pina.grados.map(([g])=>[prod('pina',g),sumF((f,x)=>f==='pina'&&x===g),unidad('pina',g,2)]),
+  [prod('barr',''),sumF(f=>f==='barr'),'cajas']];
  const totCant=list.reduce((a,o)=>a+tot(o),0);
  const now=getNow();
  $('view').innerHTML=`
@@ -96,7 +104,7 @@ function bandeja(){
  <div class="daynav" id="daynav">${DIAS.map(d=>`<button class="chip" data-d="${d.iso}" aria-pressed="${d.iso===dia}">${esc(d.label)}</button>`).join('')}</div></div>
 
  <div class="stats">
-  ${prodStats.length?prodStats.map(([n,c,u])=>`<div class="stat"><b>${c}</b><span>${esc(n)} (${esc(u)})</span></div>`).join(''):'<div class="stat"><b>0</b><span>Sin pedidos este día</span></div>'}
+  ${prodStats.map(([n,c,u])=>`<div class="stat"><b>${esc(c.toLocaleString('es-CL'))}</b><span>${esc(n)} (${esc(u)})</span></div>`).join('')}
   ${(()=>{const n=list.filter(o=>o.falta==='derivado').length;return `<button type="button" class="stat" id="stDer" aria-pressed="${S.f.flag==='derivado'}"><b style="${n?'color:var(--red)':''}">${n}</b><span>Faltantes derivados</span></button>`})()}
  </div>
  <div class="filters" id="chips"></div>
@@ -132,7 +140,7 @@ function drawRows(){
   <td data-l="Canal"><span class="ch"><i style="background:${CH[o.ch].c}"></i>${CH[o.ch].n}</span> <span class="note">${o.hr}</span></td>
   <td class="prod wide" data-l="Productos">${o.it.map(i=>`${esc(prod(i[0],i[1]))} × ${i[2]} ${esc(unidad(i[0],i[1],i[2]))}`).join('<br>')}</td>
   <td class="num" data-l="Cantidad">${tot(o)}</td>
-  <td data-l="Ruta" style="white-space:nowrap">${o.ru}</td>
+  <td data-l="Ruta" style="white-space:nowrap">${esc(o.ru)}<br><span class="note">${esc((choferDe(o.fecha,o.ru)||{nombre:'sin chofer'}).nombre)}</span></td>
   <td class="r" data-l="Estado"><span class="st" style="color:${ST[o.st]}">${o.st}</span></td></tr>`).join(''):`<tr><td colspan="7" class="empty">No hay pedidos con estos filtros.</td></tr>`;
  $('rows').querySelectorAll('tr[data-id]').forEach(tr=>tr.onclick=()=>openOrder(+tr.dataset.id));
 }
@@ -145,14 +153,14 @@ function hpush(o,txt){const h=HIST[o.id]||(HIST[o.id]=histDe(o));h.unshift([getN
 
 // Aviso de faltante en el drawer (CU-13). El asistente registra el acuerdo; no cambia cantidades ni productos (RN-05).
 function faltaHTML(o){
- if(o.falta==='derivado')return `<p class="flag blk">Faltante derivado por el jefe de patio (RN-06). Acuerda con el cliente menor cantidad o sustituto y registra el acuerdo.</p>${S.role==='asis'?'<button type="button" class="btn" id="drAcu" style="margin-top:12px">Marcar acuerdo listo</button>':''}`;
+ if(o.falta==='derivado')return `<p class="flag blk">Faltante derivado por el jefe de patio. Acuerda con el cliente menor cantidad o sustituto y registra el acuerdo.</p>${S.role==='asis'?'<button type="button" class="btn" id="drAcu" style="margin-top:12px">Marcar acuerdo listo</button>':''}`;
  if(o.falta==='acuerdo')return `<p class="flag t blk">Acuerdo con el cliente: ${esc(o.acuerdo||'')}. Lo aplica el jefe de patio en Confirmar.</p>`;
  if(o.falta==='espera')return `<p class="flag t blk">Con faltante: el jefe de patio espera fruta en el día.</p>`;
  return '';
 }
 // "Marcar acuerdo listo": nota obligatoria con lo acordado; falta='acuerdo' + historial.
 function onAcuerdo(o){
- openModal(`Marcar acuerdo listo · pedido #${o.id}`,`<p class="note">Registra lo acordado con el cliente. No cambia cantidades ni productos (RN-05): lo aplica el jefe de patio.</p>
+ openModal(`Marcar acuerdo listo · pedido #${o.id}`,`<p class="note">Registra lo acordado con el cliente. No cambia cantidades ni productos: lo aplica el jefe de patio.</p>
   <label class="f">Acuerdo con el cliente <span style="color:var(--red)">*</span><input id="acNota" placeholder="Ej. acepta 140 cajas · acepta grado 3"></label>`,
   'Guardar acuerdo',()=>{const n=$('acNota').value.trim();if(!n)return;o.acuerdo=n;o.falta='acuerdo';hpush(o,'Acuerdo con el cliente: '+n);saveOrders();toast(`Acuerdo registrado en #${o.id}`);bandeja();openOrder(o.id)});
  const ok=$('mdOk'),sync=()=>{const v=!!$('acNota').value.trim();ok.disabled=!v;ok.style.opacity=v?'':'.5'};
@@ -168,8 +176,8 @@ function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
  $('drawer').innerHTML=`<button class="x" id="drX" aria-label="Cerrar">×</button>
  <span class="ch"><i style="background:${CH[o.ch].c}"></i>${CH[o.ch].n} · ${o.hr}</span>
  <h2>Pedido #${o.id}</h2><p style="margin:4px 0 0">${esc(o.cli)}</p>
- ${o.dup?`<p class="flag" style="margin-top:10px">Mismo cliente, producto, grado y fecha que #${o.dup} (RN-11). Revisar antes de guardar.</p>`:''}
- ${o.late?`<p class="flag t" style="margin-top:10px">Llegó después del corte de 16:30. Irá en adenda (RN-02).</p>`:''}
+ ${o.dup?`<p class="flag" style="margin-top:10px">Mismo cliente, producto, grado y fecha que #${o.dup}. Revisar antes de guardar.</p>`:''}
+ ${o.late?`<p class="flag t" style="margin-top:10px">Llegó después del corte de 16:30. Irá en adenda.</p>`:''}
  ${faltaHTML(o)}
  ${o.raw?`<h3>Mensaje original</h3><div class="raw" style="--c:${CH[o.ch].c}">${esc(o.raw)}</div>`:''}
  <h3>Formato estándar</h3>
@@ -190,7 +198,7 @@ $('scrim').onclick=closeDr;addEventListener('keydown',e=>{if(e.key==='Escape'){i
 
 // Convierte un pedido existente en borrador editable.
 function orderToDraft(o){
- return {id:o.id,cli:o.cli,fecha:o.fecha,ch:o.ch,st:o.st,
+ return {id:o.id,cli:o.cli,fecha:o.fecha,ch:o.ch,st:o.st,ru:o.ru,
   it:o.it.map(i=>[i[0],i[1],i[2]]),obs:o.obs||'',motivo:'',
   _orig:JSON.parse(JSON.stringify({cli:o.cli,fecha:o.fecha,it:o.it,obs:o.obs||''}))};
 }
@@ -198,7 +206,7 @@ function orderToDraft(o){
 const gradoInicial=fam=>FAM[fam].grados.length?FAM[fam].grados[0][0]:'';
 // Borrador vacío para pedido nuevo.
 function newDraft(){
- return {id:null,cli:'',fecha:S.fecha===DEMO_HOY?tomorrow(DEMO_HOY):S.fecha,ch:'manual',st:'Recibido',
+ return {id:null,cli:'',fecha:S.fecha===getToday()?tomorrow(getToday()):S.fecha,ch:'manual',st:'Recibido',
   it:[['pex',gradoInicial('pex'),'']],obs:'',motivo:'',_orig:null};
 }
 
@@ -206,7 +214,7 @@ function orderForm(){
  if(!draft)draft=newDraft();
  const editing=draft.id!=null;
  $('view').innerHTML=`
- <div class="head"><div><h1>${editing?'Editar pedido #'+draft.id:'Ingresar pedido'}</h1><p>CU-04 · ${editing?'edición':'nuevo'}</p></div></div>
+ <div class="head"><div><h1>${editing?'Editar pedido #'+draft.id:'Ingresar pedido'}</h1><p>${editing?'Edición del pedido':'Nuevo pedido'}</p></div></div>
  <div class="formwrap">
   <form class="orderform" id="of" autocomplete="off">
    <h3>Datos</h3>
@@ -317,19 +325,21 @@ function validateDraft(d){
  const cant=vi.reduce((a,i)=>a+i[2],0);                    // total cajas + bandejas
  const kgTotal=vi.reduce((a,i)=>a+(i[0]==='pina'?0:medida(i[0],i[1],i[2]).valor),0);
  const uniPina=vi.reduce((a,i)=>a+(i[0]==='pina'?medida(i[0],i[1],i[2]).valor:0),0);
- return {ok:errors.length===0,errors,dupId,late:isLate(d),cant,kgTotal,uniPina,ruta:rutaDe(d.cli)};
+ // al editar sin cambiar cliente se muestra la ruta actual del pedido (puede venir reasignada en CU-10)
+ const ruta=d.id!=null&&d._orig&&d.cli===d._orig.cli?d.ru:rutaDe(d.cli);
+ return {ok:errors.length===0,errors,dupId,late:isLate(d),cant,kgTotal,uniPina,ruta};
 }
 
 // Sincroniza el DOM con el borrador y pinta el panel de validación.
 let lastValid={ok:false};
 function syncAndValidate(){
  const v=validateDraft(draft);lastValid=v;
- const dupLink=v.dupId?`<p class="flag" style="margin-top:0">Duplicado (RN-11): mismo cliente, producto, grado y fecha que <a href="#" id="vDup" style="color:#fff;text-decoration:underline">#${v.dupId}</a>. Revisa antes de guardar.</p>`:'';
+ const dupLink=v.dupId?`<p class="flag" style="margin-top:0">Duplicado: mismo cliente, producto, grado y fecha que <a href="#" id="vDup" style="color:#fff;text-decoration:underline">#${v.dupId}</a>. Revisa antes de guardar.</p>`:'';
  const errs=v.errors.filter(e=>e!=='__DUP__');
  $('ofValid').innerHTML=`
   <h3>Validación</h3>
   ${dupLink}
-  ${v.late?`<p class="flag t">Tardío (RN-01/02): se guardará marcado “Tardío · adenda”.</p>`:''}
+  ${v.late?`<p class="flag t">Tardío: se guardará marcado “Tardío · adenda”.</p>`:''}
   ${errs.length?`<ul class="vlist">${errs.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:`<p class="note" style="color:var(--leaf)">Todo listo para guardar.</p>`}
   <h3>Resumen</h3>
   <dl class="kv">
@@ -431,17 +441,20 @@ function onCancel(){
 const diaCorto=iso=>fechaLabel(iso).split(' · ').pop();            // "martes 01-12"
 // Texto del input → entero ≥ 0, '' (vacío) o NaN (inválido).
 const skNum=s=>s===''?'':/^\d+$/.test(s)?parseInt(s,10):NaN;
-function skInit(fecha,extra=[]){const r=getStock(fecha),v={};if(r)Object.entries(r.items).forEach(([k,n])=>v[k]=String(n));sk={fecha,v,extra}}
+// arr = saldo que llega del día anterior (stock − asignado); se usa donde no hay valor guardado.
+function skInit(fecha,extra=[]){const r=getStock(fecha),v={};if(r)Object.entries(r.items).forEach(([k,n])=>v[k]=String(n));sk={fecha,v,extra,arr:arrastre(fecha)}}
 // Ítems válidos del borrador {clave:cantidad}.
 function skItems(){const it={};Object.entries(sk.v).forEach(([k,s])=>{const n=skNum(s);if(Number.isInteger(n))it[k]=n});return it}
 const skInvalid=()=>Object.values(sk.v).some(s=>Number.isNaN(skNum(s)));
 function skDirty(){const r=getStock(sk.fecha);return skInvalid()||diffStock(r?r.items:{},skItems()).length>0}
-// Filas visibles: con pedidos ese día, con stock guardado o agregadas a mano; en orden de catálogo.
-function skRows(asg){const r=getStock(sk.fecha),on=new Set([...Object.keys(asg),...(r?Object.keys(r.items):[]),...sk.extra]);return filasStock().filter(k=>on.has(k))}
+// Filas visibles: con pedidos ese día, con stock guardado, con saldo del día anterior o agregadas a mano; en orden de catálogo.
+function skRows(asg){const r=getStock(sk.fecha),on=new Set([...Object.keys(asg),...(r?Object.keys(r.items):[]),...Object.keys(sk.arr),...sk.extra]);return filasStock().filter(k=>on.has(k))}
 // Estado en vivo de una fila: OK (stock ≥ asignado), Falta N, Sin ingresar o inválido.
+// Si el input está vacío y hay saldo del día anterior, se usa ese saldo.
 function skEstado(k,asg){
- const n=skNum(sk.v[k]??''),a=asg[k]?asg[k].cant:0,fmt=x=>x.toLocaleString('es-CL');
+ let n=skNum(sk.v[k]??'');const a=asg[k]?asg[k].cant:0,fmt=x=>x.toLocaleString('es-CL');
  if(Number.isNaN(n))return {t:'Valor inválido',c:'var(--red)',dif:'—',bad:1};
+ if(n===''&&sk.arr[k]!==undefined)n=sk.arr[k];
  if(n==='')return {t:'Sin ingresar',c:'var(--amber)',dif:'—',vacio:1};
  const d=n-a;return d>=0?{t:'OK',c:'var(--leaf)',dif:(d>0?'+':'')+fmt(d)}:{t:'Falta '+fmt(-d),c:'var(--red)',dif:'−'+fmt(-d),falta:1};
 }
@@ -450,12 +463,13 @@ function stock(){
  if(!sk)skInit(tomorrow(getToday()));
  const r=getStock(sk.fecha),asg=asignado(sk.fecha),rows=skRows(asg),libres=filasStock().filter(k=>!rows.includes(k));
  $('view').innerHTML=`<div class="stockpg">
- <div class="head"><div><h1>Stock diario</h1><p>CU-05 · Stock disponible para despachar el ${esc(diaCorto(sk.fecha))} · ${r?`Último guardado ${esc(r.hr)} por ${esc(r.autor)}`:'Sin stock guardado'}</p></div></div>
+ <div class="head"><div><h1>Stock diario</h1><p>Stock disponible para despachar el ${esc(diaCorto(sk.fecha))} · ${r?`Último guardado ${esc(r.hr)} por ${esc(r.autor)}`:'Sin stock guardado'}</p></div></div>
  <div class="filters" id="skDays">${DIAS.map(d=>`<button type="button" class="chip" data-d="${esc(d.iso)}" aria-pressed="${d.iso===sk.fecha}">${esc(d.label)}</button>`).join('')}</div>
  <div class="stats" id="skStats"></div>
+ ${Object.keys(sk.arr).length?`<p class="note" style="margin:-8px 0 12px">Los productos sin valor guardado usan el saldo del ${esc(diaCorto(yesterday(sk.fecha)))} (stock − asignado). Escribe un valor para reemplazarlo.</p>`:''}
  <div class="scroll"><table class="stack"><thead><tr><th>Producto</th><th>Stock</th><th class="num">Asignado</th><th class="num">Diferencia</th><th>Estado</th></tr></thead><tbody id="skRows">${rows.length?rows.map(k=>{const a=asg[k],nom=nombreStock(k);return `<tr data-k="${esc(k)}">
-  <td class="wide" data-l="Producto"><b>${esc(nom)}</b></td>
-  <td data-l="Stock"><label class="itNwrap"><input class="skN" type="number" min="0" step="1" inputmode="numeric" placeholder="—" aria-label="${esc('Stock '+nom)}" value="${esc(sk.v[k]??'')}"><span class="itU">${esc(unidadStock(k,2))}</span></label></td>
+  <td class="wide" data-l="Producto"><b>${esc(nom)}</b>${sk.arr[k]!==undefined?`<br><span class="note">Saldo del ${esc(diaCorto(yesterday(sk.fecha)))}: ${esc(sk.arr[k].toLocaleString('es-CL'))} ${esc(unidadStock(k,sk.arr[k]))}</span>`:''}</td>
+  <td data-l="Stock"><label class="itNwrap"><input class="skN" type="number" min="0" step="1" inputmode="numeric" placeholder="${esc(sk.arr[k]!==undefined?sk.arr[k]:'—')}" aria-label="${esc('Stock '+nom)}" value="${esc(sk.v[k]??'')}"><span class="itU">${esc(unidadStock(k,2))}</span></label></td>
   <td class="num" data-l="Asignado">${a?`${esc(a.cant.toLocaleString('es-CL'))} ${esc(unidadStock(k,a.cant))} · ${a.ids.length} ${a.ids.length===1?'pedido':'pedidos'}`:'—'}</td>
   <td class="num skDif" data-l="Diferencia"></td>
   <td class="r skSt" data-l="Estado"></td></tr>`}).join(''):`<tr><td colspan="5" class="empty">No hay pedidos para este día. Agrega un producto para ingresar su stock.</td></tr>`}</tbody></table></div>
@@ -540,7 +554,7 @@ function confirmar(){
  const L=dia.filter(o=>cfs.fil==='todos'||(cfs.fil==='conf'?o.st==='Confirmado':CF_PEND.includes(o.st)));
  const rutas=[...new Set(L.map(o=>o.ru))];
  $('view').innerHTML=`<div class="cfpg">
- <div class="head"><div><h1>Confirmar pedidos</h1><p>CU-06 · Despacho ${esc(diaCorto(cfs.fecha))} · ${nPend} por confirmar · ${nConf} confirmados · ${nFalt} con faltante</p></div>
+ <div class="head"><div><h1>Confirmar pedidos</h1><p>Despacho ${esc(diaCorto(cfs.fecha))} · ${nPend} por confirmar · ${nConf} confirmados · ${nFalt} con faltante</p></div>
  <button type="button" class="btn" id="cfAll" ${nPend?'':'disabled style="opacity:.5"'}>Confirmar todo</button></div>
  <div class="filters" id="cfDays">${DIAS.map(d=>`<button type="button" class="chip" data-d="${esc(d.iso)}" aria-pressed="${d.iso===cfs.fecha}">${esc(d.label)}</button>`).join('')}</div>
  <div class="filters" id="cfFil">${[['pend','Por confirmar'],['conf','Confirmados'],['todos','Todos']].map(([k,n])=>`<button type="button" class="chip" data-f="${k}" aria-pressed="${cfs.fil===k}">${n}</button>`).join('')}</div>
@@ -562,7 +576,7 @@ function cfDetHTML(o){
  let blk='';
  if(!isC&&o.falta==='acuerdo')blk=`<p class="flag t blk">Acuerdo con el cliente: ${esc(o.acuerdo||'')}</p>
   <div class="formbtns" style="margin-top:12px"><button type="button" class="chip" id="cfMenor">Registrar menor cantidad</button>${o.it.some(it=>cfAlts(it).length)?'<button type="button" class="chip" id="cfSust">Registrar sustituto</button>':''}</div>`;
- else if(!isC&&o.falta==='derivado')blk=`<p class="flag t blk">Derivado al asistente. Esperando el acuerdo con el cliente (CU-13).</p>`;
+ else if(!isC&&o.falta==='derivado')blk=`<p class="flag t blk">Derivado al asistente. Esperando el acuerdo con el cliente.</p>`;
  else if(!isC&&v.falta)blk=`<p class="flag blk">${o.falta==='espera'?'En espera de fruta. Corrige el <a href="#stock">Stock diario</a> cuando llegue y se vuelve a verificar. ':''}¿Llega fruta en el día?</p>
   <div class="formbtns" style="margin-top:12px">${o.falta==='espera'?'':'<button type="button" class="chip" id="cfEspera">Sí, llega hoy</button>'}<button type="button" class="chip" id="cfDerivar">No, derivar al asistente</button></div>`;
  return `<h2>Pedido #${o.id}</h2><p style="margin:4px 0 0">${esc(o.cli)} · ${esc(o.ru)} · <span class="st" style="color:${ST[o.st]}">${esc(o.st)}</span></p>
@@ -573,7 +587,7 @@ function cfDetHTML(o){
   <td data-l="Confirmada"><label class="itNwrap"><input class="skN cfN" type="number" min="0" max="${it[2]}" step="1" inputmode="numeric" aria-label="${esc('Confirmada '+prod(it[0],it[1]))}" value="${esc(cfs.v[o.id][i])}" ${edit?'':'disabled'}><span class="itU">${esc(unidad(it[0],it[1],2))}</span></label></td>
   <td class="r cfSk" data-l="Stock"></td></tr>`).join('')}</tbody></table></div>
  ${blk}
- ${isC?'<p class="note">Pedido confirmado, listo para la hoja de ruta (RN-03). Si se edita antes del corte vuelve a “Recibido”.</p>':`<div class="formbtns"><button type="button" class="btn" id="cfOk">Confirmar pedido</button><span class="note" id="cfNote"></span></div>`}
+ ${isC?'<p class="note">Pedido confirmado, listo para la hoja de ruta. Si se edita antes del corte vuelve a “Recibido”.</p>':`<div class="formbtns"><button type="button" class="btn" id="cfOk">Confirmar pedido</button><span class="note" id="cfNote"></span></div>`}
  <h3>Historial</h3><ul class="hist">${histDe(o).map(x=>`<li><time>${esc(x[0])}</time><span>${esc(x[1])} <span class="note">· ${esc(x[2])}</span></span></li>`).join('')}</ul>`;
 }
 
@@ -623,7 +637,7 @@ function cfConfirmarTodo(){
  const ids=a=>a.map(o=>'#'+o.id).join(', ');
  openModal(`Confirmar todo · ${diaCorto(cfs.fecha)}`,
   `${p.ok.length?`<p>Se confirmarán <b>${p.ok.length}</b> ${p.ok.length===1?'pedido':'pedidos'} con las cantidades actuales: ${esc(ids(p.ok))}.</p>`:'<p>Ningún pedido tiene stock suficiente para confirmarse.</p>'}
-   ${p.no.length?`<p class="flag blk">No se confirman ${p.no.length} (RN-06): ${esc(p.no.map(x=>`#${x.o.id} ${x.sin?'sin stock ingresado':'falta stock'}`).join(', '))}. Resuélvelos uno por uno.</p>`:''}`,
+   ${p.no.length?`<p class="flag blk">No se confirman ${p.no.length}: ${esc(p.no.map(x=>`#${x.o.id} ${x.sin?'sin stock ingresado':'falta stock'}`).join(', '))}. Resuélvelos uno por uno.</p>`:''}`,
   p.ok.length?'Confirmar todo':'Entendido',()=>{
    if(!p.ok.length)return;
    p.ok.forEach(o=>{o.cf=cfDe(o);o.st='Confirmado';delete o.falta;delete o.acuerdo;delete cfs.v[o.id];hpush(o,'Confirmado (confirmar todo)')});
@@ -645,7 +659,7 @@ function cfMenor(o){
 // Reemplaza la línea en it (el original queda en el historial); el pedido queda 'Modificado'.
 function cfSustituto(o){
  const lin=o.it.map((it,i)=>i).filter(i=>cfAlts(o.it[i]).length);
- openModal(`Registrar sustituto · pedido #${o.id}`,`<p class="note">CU-08 · Misma familia y mismas unidades. Solo si el cliente aceptó (RN-05).</p>
+ openModal(`Registrar sustituto · pedido #${o.id}`,`<p class="note">Misma familia y mismas unidades. Solo si el cliente aceptó.</p>
   <label class="f">Línea<select id="sbLin">${lin.map(i=>`<option value="${i}">${esc(itemTxt(o.it[i]))}</option>`).join('')}</select></label>
   <label class="f">Sustituto<select id="sbGr"></select></label>`,
   'Registrar sustituto',()=>{
@@ -674,7 +688,7 @@ function rutas(){
  const conCh=RUTAS.filter(r=>asig[r.id]).length,nConf=dia.filter(o=>o.st==='Confirmado').length,nPend=dia.length-nConf;
  const sinCh=RUTAS.filter(r=>!asig[r.id]&&dia.some(o=>o.ru===r.id)),fmt=x=>x.toLocaleString('es-CL');
  $('view').innerHTML=`<div class="rupg">
- <div class="head"><div><h1>Asignar rutas</h1><p>CU-10 · Despacho ${esc(diaCorto(f))} · ${conCh} rutas con chofer · ${nPend} pedidos sin confirmar</p></div></div>
+ <div class="head"><div><h1>Asignar rutas</h1><p>Despacho ${esc(diaCorto(f))} · ${conCh} rutas con chofer · ${nPend} pedidos sin confirmar</p></div></div>
  <div class="filters" id="ruDays">${DIAS.map(d=>`<button type="button" class="chip" data-d="${esc(d.iso)}" aria-pressed="${d.iso===f}">${esc(d.label)}</button>`).join('')}</div>
  <div class="stats">
   <div class="stat"><b>${conCh}</b><span>Rutas con chofer</span></div>
@@ -683,14 +697,16 @@ function rutas(){
   <div class="stat"><b>${nPend}</b><span>Pedidos por confirmar</span></div>
  </div>
  ${sinCh.length?`<p class="flag blk" style="margin:0 0 12px">${sinCh.length} ${sinCh.length===1?'ruta':'rutas'} sin chofer: no podrán generar hoja de ruta (${esc(sinCh.map(r=>r.id).join(', '))}).</p>`:''}
- ${pc?`<p class="flag t blk" style="margin:0 0 12px">Pasado el corte (16:30): cada cambio se marca “${esc(PC_TXT)}” (RN-09).</p>`:''}
+ ${pc?`<p class="flag t blk" style="margin:0 0 12px">Pasado el corte (16:30): cada cambio se marca “${esc(PC_TXT)}”.</p>`:''}
  <div class="rgrid">${RUTAS.map(r=>{const L=dia.filter(o=>o.ru===r.id).sort((a,b)=>a.id-b.id),t=ruTot(L);return `<section class="rcard" data-r="${esc(r.id)}">
+ <div class="rinfo">
   <h3>${esc(r.id)} · ${esc(r.zona)}</h3>
   <label class="f">Chofer<select class="rCh"><option value="">Sin chofer</option>${CHOFERES.map(c=>{const en=usado[c.id],dis=en&&en!==r.id;return `<option value="${esc(c.id)}" ${asig[r.id]===c.id?'selected':''} ${dis?'disabled':''}>${esc(`${c.nombre} · ${c.tipo} · ${c.patente}${dis?` (en ${en})`:''}`)}</option>`}).join('')}</select></label>
   ${err&&err.ruta===r.id?`<p class="flag blk">${esc(err.msg)}</p>`:''}
   ${L.some(o=>o.postCorte)?`<p class="flag t blk">${esc(PC_TXT)}</p>`:''}
   <p class="note">${L.length} ${L.length===1?'pedido':'pedidos'} · ${fmt(t.n)} cajas/bandejas${t.kg?` · ${fmt(t.kg)} kg`:''}${t.u?` · ${fmt(t.u)} u piña`:''}</p>
-  ${L.length?`<ul class="rlist">${L.map(o=>`<li class="${o.st==='Confirmado'?'':'rpend'}"><span><b>#${o.id}</b> ${esc(o.cli)}<small>${fmt(cfDe(o).reduce((a,b)=>a+b,0))} cajas/bandejas${o.st==='Confirmado'?'':' · Aún no confirmado'}${o.postCorte?' · '+esc(PC_TXT):''}</small></span><span class="st" style="color:${ST[o.st]}">${esc(o.st)}</span><button type="button" class="chip rMv" data-id="${o.id}">Mover</button></li>`).join('')}</ul>`:'<p class="note">Sin pedidos para este día.</p>'}
+ </div>
+ <div class="rpeds">${L.length?`<ul class="rlist">${L.map(o=>`<li class="${o.st==='Confirmado'?'':'rpend'}"><span class="rtx"><b>#${o.id}</b> · ${esc(o.cli)}<small>${fmt(cfDe(o).reduce((a,b)=>a+b,0))} cajas/bandejas${o.st==='Confirmado'?'':' · Aún no confirmado'}${o.postCorte?' · '+esc(PC_TXT):''}</small></span><div class="rpie"><span class="st" style="color:${ST[o.st]}">${esc(o.st)}</span><button type="button" class="chip rMv" data-id="${o.id}">Mover</button></div></li>`).join('')}</ul>`:'<p class="note">Sin pedidos para este día.</p>'}</div>
  </section>`}).join('')}</div></div>`;
  $('ruDays').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{rs.fecha=b.dataset.d;rutas()});
  $('view').querySelectorAll('.rCh').forEach(s=>s.onchange=e=>onChofer(e.target.closest('.rcard').dataset.r,e.target.value));
@@ -713,12 +729,120 @@ function onMover(id){
  openModal(`Mover pedido #${o.id}`,`<p class="note" style="margin-top:0">${esc(o.cli)} · ahora en ${esc(o.ru)}</p>
   <label class="f">Ruta destino<select id="mvRu">${RUTAS.filter(r=>r.id!==o.ru).map(r=>`<option value="${esc(r.id)}">${esc(r.id+' · '+r.zona)}</option>`).join('')}</select></label>
   <label class="f">Motivo <span style="color:var(--red)">*</span><input id="mvMot" placeholder="Por qué se mueve el pedido"></label>
-  ${postCorte(o.fecha)?`<p class="flag t blk">Pasado el corte: se marcará “${esc(PC_TXT)}” (RN-09).</p>`:''}`,
+  ${postCorte(o.fecha)?`<p class="flag t blk">Pasado el corte: se marcará “${esc(PC_TXT)}”.</p>`:''}`,
   'Mover',()=>{const r=moverPedido(o.id,$('mvRu').value,ROLES[S.role].person,$('mvMot').value);
    if(!r.ok){toast(r.error);return}
    saveOrders();toast(`Pedido #${o.id} movido a ${o.ru}`);rutas()});
  const ok=$('mdOk'),sync=()=>{const v=!!$('mvMot').value.trim();ok.disabled=!v;ok.style.opacity=v?'':'.5'};
  $('mvMot').oninput=sync;sync();$('mvMot').focus();
+}
+
+// =====================================================================
+// HOJA DE RUTA (CU-11 base · CU-12 adenda · CU-14 despacho · RF-10 · RF-07)
+// Solo rol patio. Acciones por rol: GENERADOR_BASE, EMISOR_ADENDA y DESPACHADOR (data.js).
+// RN-09: la base se genera después del corte y no se modifica; los cambios van por adenda numerada.
+// RN-10: aquí no se crean ni modifican rutas. RN-03 / RN-08: solo se despacha lo confirmado que está en la hoja.
+// =====================================================================
+const totTxt=t=>`${t.n.toLocaleString('es-CL')} cajas/bandejas${t.kg?` · ${t.kg.toLocaleString('es-CL')} kg`:''}${t.u?` · ${t.u.toLocaleString('es-CL')} u piña`:''}`;
+// ¿Se muestra el botón Despachado de este pedido en esta ruta? (rol + regla de hoja.js)
+const hjPuede=(o,r,vig)=>S.role===DESPACHADOR&&despachable(o)&&vig[o.id]&&vig[o.id].ruta===r;
+
+function hoja(){
+ if(!hs)hs={fecha:tomorrow(getToday()),sel:null};
+ const f=hs.fecha,H=getHoja(f),vig=vigente(f),prev=H?null:armarHoja(f),pend=pendientes(f),camb=H?cambiosPendientes(f):[];
+ const enRuta=r=>H?Object.values(vig).filter(v=>v.ruta===r).length:(prev[r]?prev[r].pedidos.length:0);
+ const adRuta=r=>H?H.adendas.filter(a=>a.cambios.some(c=>c.ruta===r||c.de===r)).length:0;
+ const nPed=RUTAS.reduce((a,r)=>a+enRuta(r.id),0),nRu=RUTAS.filter(r=>enRuta(r.id)).length;
+ if(!hs.sel)hs.sel=(RUTAS.find(r=>enRuta(r.id))||RUTAS[0]).id;
+ $('view').innerHTML=`<div class="hjpg">
+ <div class="head"><div><h1>Hoja de ruta</h1><p>Despacho ${esc(diaCorto(f))} · ${nRu} rutas · ${nPed} pedidos confirmados</p></div></div>
+ <div class="filters" id="hjDays">${DIAS.map(d=>`<button type="button" class="chip" data-d="${esc(d.iso)}" aria-pressed="${d.iso===f}">${esc(d.label)}</button>`).join('')}</div>
+ <div class="hjbar"><span>${H?`Versión base generada ${esc(H.base.hr)} por ${esc(H.base.autor)} · ${H.adendas.length} ${H.adendas.length===1?'adenda':'adendas'}`:'Sin versión base'}</span>
+  ${!H&&S.role===GENERADOR_BASE?`${pastCutoff()?'':'<span class="note">Disponible desde las 16:30</span>'}<button type="button" class="btn" id="hjBase" ${pastCutoff()?'':'disabled style="opacity:.5"'}>Generar versión base</button>`:''}
+  <button type="button" class="chip" id="hjPrint">Imprimir / PDF</button></div>
+ ${pend.length?`<div class="flag t blk hjpend"><b>${pend.length} ${pend.length===1?'pedido no entra':'pedidos no entran'} en la versión base</b><br>${pend.map(x=>`#${x.o.id} ${esc(x.o.cli)} · ${esc(x.motivo)}`).join('<br>')}</div>`:''}
+ <div class="hjwrap">
+  <nav class="hjlist" id="hjList" aria-label="Rutas">${RUTAS.map(r=>{const ch=choferDe(f,r.id),n=enRuta(r.id),a=adRuta(r.id);
+   return `<button type="button" class="hjru ${ch?'':'sin'}" data-r="${esc(r.id)}" aria-current="${r.id===hs.sel}"><b>${esc(r.id)}</b> · ${esc(r.zona)}<small>${esc(ch?ch.nombre:'Sin chofer')} · ${n} ${n===1?'pedido':'pedidos'} · ${a} ${a===1?'adenda':'adendas'}</small></button>`}).join('')}</nav>
+  <article class="hjdoc" id="hjDoc">${hjDocHTML(f,H,hs.sel,prev,vig)}</article>
+  <aside class="hjside">
+   <h3>Cambios después del corte</h3>
+   ${H?(camb.length?`<ul class="hist">${camb.map(c=>`<li><time>${esc(c.ruta)}</time><span>${esc(c.texto)}</span></li>`).join('')}</ul>`:'<p class="note">Sin cambios pendientes.</p>'):'<p class="note">Se calculan después de generar la versión base.</p>'}
+   ${H&&S.role===EMISOR_ADENDA?`<button type="button" class="btn" id="hjAd" ${camb.length?'':'disabled style="opacity:.5"'}>Emitir adenda N°${H.adendas.length+1}</button>`:''}
+   <h3>Historial de versiones</h3>
+   ${H?`<ul class="hist"><li><time>${esc(H.base.hr)}</time><span>Versión base <span class="note">· ${esc(H.base.autor)}</span></span></li>${H.adendas.map(a=>`<li><time>${esc(a.hr)}</time><span>Adenda N°${a.n} · ${a.cambios.length} ${a.cambios.length===1?'cambio':'cambios'} <span class="note">· ${esc(a.autor)}</span></span></li>`).join('')}</ul>`:'<p class="note">Aún no hay versiones.</p>'}
+  </aside>
+ </div></div>`;
+ $('hjDays').querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{hs.fecha=b.dataset.d;hs.sel=null;hoja()});
+ $('hjList').querySelectorAll('.hjru').forEach(b=>b.onclick=()=>{hs.sel=b.dataset.r;hoja();if(matchMedia('(max-width:760px)').matches)$('hjDoc').scrollIntoView({block:'start'})});
+ $('hjPrint').onclick=()=>window.print();
+ if($('hjBase'))$('hjBase').onclick=onGenerarBase;
+ if($('hjAd'))$('hjAd').onclick=onAdenda;
+ if($('hjDespAll'))$('hjDespAll').onclick=onDespacharRuta;
+ $('hjDoc').querySelectorAll('.hjDesp').forEach(b=>b.onclick=()=>onDespachar(+b.dataset.id));
+}
+
+// "Hoja" de una ruta con aspecto de documento: vista previa (sin base) o snapshot de la base + adendas.
+function hjDocHTML(f,H,r,prev,vig){
+ const ru=RUTAS.find(x=>x.id===r),hb=H?(H.base.rutas[r]||{chofer:null,pedidos:[]}):(prev[r]||{chofer:null,pedidos:[]});
+ const ch=hb.chofer||choferDe(f,r),t=ruTot(hb.pedidos);
+ const ads=H?H.adendas.map(a=>({...a,cambios:a.cambios.filter(c=>c.ruta===r||c.de===r)})).filter(a=>a.cambios.length):[];
+ const nDesp=O.filter(o=>hjPuede(o,r,vig)).length;
+ const row=p=>{const o=O.find(x=>x.id===p.id),st=o?o.st:p.st;return `<tr>
+  <td class="id" data-l="#">#${p.id}</td>
+  <td class="wide" data-l="Cliente"><b>${esc(p.cli)}</b></td>
+  <td class="prod wide" data-l="Productos">${p.it.map(i=>esc(prod(i[0],i[1]))).join('<br>')}</td>
+  <td class="num" data-l="Cant. confirmada">${p.it.map((i,k)=>`${p.cf[k]} ${esc(unidad(i[0],i[1],p.cf[k]))}`).join('<br>')}</td>
+  <td data-l="Estado"><span class="st" style="color:${ST[st]}">${esc(st)}</span></td>
+  <td class="r" data-l="Despacho">${hjPuede(o,r,vig)?`<button type="button" class="chip hjDesp" data-id="${p.id}">Despachado</button>`:st==='Despachado'?'<span class="note">Despachado</span>':'—'}</td></tr>`};
+ return `<div class="hjdhead"><div>
+  <span class="note">${H?`Versión base · ${esc(H.base.hr)} · ${esc(H.base.autor)}`:`Vista previa${pastCutoff()?'':' · Disponible desde las 16:30'}`}</span>
+  <h2>${esc(r)} · ${esc(ru.zona)}</h2>
+  <p>${ch?`Chofer: ${esc(ch.nombre)} · ${esc(ch.patente)} (${esc(ch.tipo)})`:'<span style="color:var(--red)">Sin chofer asignado</span>'} · Salida 07:00 · ${esc(diaCorto(f))}</p>
+  <p class="note">${hb.pedidos.length} ${hb.pedidos.length===1?'pedido':'pedidos'} · ${esc(totTxt(t))}</p></div>
+  ${H&&S.role===DESPACHADOR&&f===getToday()&&getNowMinutes()>=SALIDA_MIN?`<button type="button" class="btn" id="hjDespAll" ${nDesp?'':'disabled style="opacity:.5"'}>Despachar ruta completa</button>`:''}</div>
+ <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Cliente</th><th>Productos</th><th class="num">Cant. confirmada</th><th>Estado</th><th>Despacho</th></tr></thead>
+ <tbody>${hb.pedidos.length?hb.pedidos.map(row).join(''):`<tr><td colspan="6" class="empty">${ch?'Sin pedidos confirmados en esta ruta.':'Ruta sin chofer: no genera hoja de ruta.'}</td></tr>`}</tbody></table></div>
+ ${H?`<h3>Adendas de esta ruta</h3>${ads.length?ads.map(a=>`<div class="hjad"><b>Adenda N°${a.n}</b> <span class="note">${esc(a.hr)} · ${esc(a.autor)}</span><ul>${a.cambios.map(c=>{const o=O.find(x=>x.id===c.id);
+   return `<li>${esc(c.texto)}${(c.tipo==='alta'||c.tipo==='mov')&&c.ruta===r&&hjPuede(o,r,vig)?` <button type="button" class="chip hjDesp" data-id="${c.id}">Despachado</button>`:''}</li>`}).join('')}</ul></div>`).join(''):'<p class="note">Sin adendas para esta ruta.</p>'}`:''}`;
+}
+
+// CU-11: generar la versión base (modal con resumen por ruta).
+function onGenerarBase(){
+ const f=hs.fecha;if(!pastCutoff()||getHoja(f))return;
+ const R=armarHoja(f),p=pendientes(f);
+ openModal(`Generar versión base · ${diaCorto(f)}`,
+  `${Object.keys(R).length?`<table class="difftbl"><thead><tr><th>Ruta</th><th>Chofer</th><th>Pedidos</th><th>Total</th></tr></thead><tbody>${Object.entries(R).map(([r,x])=>`<tr><td>${esc(r)}</td><td>${esc(x.chofer.nombre)}</td><td>${x.pedidos.length}</td><td>${esc(totTxt(ruTot(x.pedidos)))}</td></tr>`).join('')}</tbody></table>`:'<p>No hay pedidos confirmados en rutas con chofer para este día.</p>'}
+   ${p.length?`<p class="flag t blk">${p.length} ${p.length===1?'pedido no entra':'pedidos no entran'} (sin confirmar o ruta sin chofer).</p>`:''}
+   <p class="note">La versión base no se modifica después: los cambios entran por adenda numerada.</p>`,
+  'Generar versión base',()=>{const r=generarBase(f,ROLES[S.role].person);if(!r.ok){toast(r.error);return}
+   saveOrders();toast('Versión base generada');hoja()});
+}
+
+// CU-12: emitir adenda numerada con los cambios pendientes.
+function onAdenda(){
+ const f=hs.fecha,H=getHoja(f),C=cambiosPendientes(f);if(!H||!C.length)return;
+ openModal(`Emitir adenda N°${H.adendas.length+1} · ${diaCorto(f)}`,
+  `<ul class="hist">${C.map(c=>`<li><time>${esc(c.ruta)}</time><span>${esc(c.texto)}</span></li>`).join('')}</ul>
+   <p class="note">La versión base no cambia: la adenda se agrega a la hoja de cada ruta afectada.</p>`,
+  'Emitir adenda',()=>{const r=emitirAdenda(f,ROLES[S.role].person);if(!r.ok){toast(r.error);return}
+   saveOrders();toast(`Adenda N°${r.n} emitida`);hoja()});
+}
+
+// CU-14: despachar un pedido (modal de confirmación).
+function onDespachar(id){
+ const o=O.find(x=>x.id===id);if(!o||!despachable(o))return;
+ openModal(`Despachar pedido #${o.id}`,`<p style="margin-top:0">${esc(o.cli)} · ${esc(o.ru)}</p><p class="note">Queda registrado como Despachado a las ${esc(getNow())}.</p>`,
+  'Despachado',()=>{const r=despachar(o.id,ROLES[S.role].person);if(!r.ok){toast(r.error);return}
+   saveOrders();toast(`Pedido #${o.id} despachado`);hoja()});
+}
+
+// CU-14: despachar todos los confirmados de la ruta seleccionada (un solo modal).
+function onDespacharRuta(){
+ const r=hs.sel,vig=vigente(hs.fecha),L=O.filter(o=>hjPuede(o,r,vig)).sort((a,b)=>a.id-b.id);if(!L.length)return;
+ openModal(`Despachar ${r} completa`,`<p style="margin-top:0">Se marcarán como Despachado ${L.length} ${L.length===1?'pedido':'pedidos'}: ${esc(L.map(o=>'#'+o.id).join(', '))}.</p><p class="note">Hora de registro: ${esc(getNow())}.</p>`,
+  'Despachar ruta',()=>{L.forEach(o=>despachar(o.id,ROLES[S.role].person));saveOrders();
+   toast(`${r}: ${L.length} ${L.length===1?'pedido despachado':'pedidos despachados'}`);hoja()});
 }
 
 // =====================================================================
@@ -751,14 +875,16 @@ function toast(msg){
 function mountDemoClock(){
  if($('democlock')){$('democlock').hidden=false;return}
  const bar=document.createElement('div');bar.id='democlock';bar.className='democlock';
- bar.innerHTML=`<span>Modo demo · hora simulada</span>
+ bar.innerHTML=`<span>Modo demo · día y hora simulados</span>
+  <select id="dcDay" aria-label="Día simulado">${DIAS.map(d=>`<option value="${d.iso}" ${d.iso===getToday()?'selected':''}>${esc(DIA_NOM[d.iso])}</option>`).join('')}</select>
   <input id="dcTime" type="time" value="${getNow()}">
   <span class="note" id="dcState"></span>
   <button class="chip" id="dcReset" style="margin-left:auto">Reiniciar datos</button>`;
  document.body.appendChild(bar);
  const refresh=()=>{$('dcState').textContent=pastCutoff()?'pasado el corte (16:30)':'antes del corte (16:30)';};
  $('dcTime').onchange=e=>{setNow(e.target.value);refresh();if(!$('app').hidden)route()};
- $('dcReset').onclick=()=>{try{localStorage.removeItem(LS_KEY)}catch(e){}resetStock();resetAsig();location.reload()};
+ $('dcDay').onchange=e=>{setToday(e.target.value);refresh();if(!$('app').hidden)route()};
+ $('dcReset').onclick=()=>{try{localStorage.removeItem(LS_KEY)}catch(e){}resetStock();resetAsig();resetHojas();location.reload()};
  refresh();
 }
 
