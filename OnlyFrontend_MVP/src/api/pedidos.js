@@ -15,11 +15,19 @@ function histAdd(o,txt,quien){const h=HIST[o.id]||(HIST[o.id]=histDe(o));h.unshi
 // Pedido activo: todavía puede cambiar (no despachado ni anulado).
 const activo=o=>!!o&&o.st!=='Despachado'&&o.st!=='Anulado';
 
-// RN-11: a y b son posible duplicado si ambos están activos, son del mismo cliente y fecha
-// y comparten al menos un (familia, grado).
+// RN-11: solo hay posible duplicado cuando interviene un pedido de portal o correo.
+// a y b son posible duplicado si ambos están activos, son del mismo cliente, al menos uno llegó
+// por portal o correo, y además:
+//  - tienen el mismo N° de orden de compra (oc), o
+//  - tienen la misma fecha y al menos una línea con el mismo producto, grado y cantidad.
+// Es solo una alerta: no impide guardar.
+const CANAL_DUP=['portal','correo'];
 function esDuplicado(a,b){
- if(!a||!b||a.id===b.id||!activo(a)||!activo(b)||a.cli!==b.cli||a.fecha!==b.fecha)return false;
- const k=new Set(a.it.map(i=>i[0]+'|'+i[1]));return b.it.some(i=>k.has(i[0]+'|'+i[1]));
+ if(!a||!b||a.id===b.id||!activo(a)||!activo(b)||a.cli!==b.cli)return false;
+ if(!CANAL_DUP.includes(a.ch)&&!CANAL_DUP.includes(b.ch))return false;
+ if(a.oc&&a.oc===b.oc)return true;
+ if(a.fecha!==b.fecha)return false;
+ const k=new Set(a.it.map(i=>i.join('|')));return b.it.some(i=>k.has(i.join('|')));
 }
 
 // Quita la marca "Duplicado de #…" cuando ya no aplica: uno de los dos se anuló, salió
@@ -28,7 +36,7 @@ function limpiarDuplicados(){
  let n=0;
  O.forEach(o=>{if(!o.dup)return;const ref=O.find(x=>x.id===o.dup);if(esDuplicado(o,ref))return;
   const mot=!ref?'el otro pedido no existe':[o.st,ref.st].includes('Anulado')?'se anuló uno de los pedidos'
-   :[o.st,ref.st].includes('Despachado')?'uno de los pedidos salió (despachado)':'ya no coinciden fecha o productos';
+   :[o.st,ref.st].includes('Despachado')?'uno de los pedidos salió (despachado)':'ya no coinciden la OC ni producto, grado, cantidad y fecha';
   histAdd(o,`Se quita la marca de duplicado de #${o.dup}: ${mot}`,'Sistema');delete o.dup;n++});
  return n;
 }

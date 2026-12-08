@@ -195,7 +195,7 @@ function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
  $('drawer').innerHTML=`<button class="x" id="drX" aria-label="Cerrar">×</button>
  <span class="ch"><i style="background:${CH[o.ch].c}"></i>${CH[o.ch].n} · ${o.hr}</span>
  <h2>Pedido #${o.id}</h2><p style="margin:4px 0 0">${esc(o.cli)}</p>
- ${o.dup?`<p class="flag" style="margin-top:10px">Mismo cliente, producto, grado y fecha que #${o.dup}. Revisar antes de guardar.</p>`:''}
+ ${o.dup?`<p class="flag blk">Posible duplicado de #${o.dup}: mismo cliente y misma OC, o mismo producto, grado, cantidad y fecha. Revísalo.</p>`:''}
  ${o.late?`<p class="flag t" style="margin-top:10px">Llegó después del corte de 16:30. Irá en adenda.</p>`:''}
  ${faltaHTML(o)}
  ${o.raw?`<h3>Mensaje original</h3><div class="raw" style="--c:${CH[o.ch].c}">${esc(o.raw)}</div>`:''}
@@ -342,11 +342,11 @@ function drawItems(){
 // Normaliza ítems válidos (cantidad entero > 0).
 const validItems=it=>it.filter(i=>Number.isInteger(i[2])&&i[2]>0);
 
-// Busca duplicado (RN-11): otro pedido, mismo cliente+fecha, que comparta
-// al menos un (familia,grado) con el borrador. Devuelve el id o null.
+// Busca posible duplicado (RN-11) del borrador con la regla de esDuplicado (pedidos.js):
+// mismo cliente, con portal o correo de por medio, y misma OC o mismo producto, grado,
+// cantidad y fecha. Devuelve el id o null. Es solo una alerta: no bloquea el guardado.
 function findDuplicate(d){
- // misma regla que limpiarDuplicados (pedidos.js): no cuentan despachados ni anulados
- const b={id:d.id,cli:d.cli,fecha:d.fecha,it:validItems(d.it),st:'Recibido'};
+ const b={id:d.id,cli:d.cli,fecha:d.fecha,ch:d.ch,oc:d.oc,it:validItems(d.it),st:'Recibido'};
  const dup=O.find(o=>esDuplicado(b,o));
  return dup?dup.id:null;
 }
@@ -367,8 +367,8 @@ function validateDraft(d){
  if(vi.length===0)errors.push('Agrega al menos un producto con cantidad (entero > 0).');
  if(d.it.some(i=>i[2]!==''&&(!Number.isInteger(i[2])||i[2]<1)))errors.push('La cantidad debe ser un entero mayor que 0.');
  if(d.id!=null&&!d.motivo.trim())errors.push('Al editar, el motivo del cambio es obligatorio.');
+ // posible duplicado: solo alerta, no se agrega a errors (se puede guardar igual)
  const dupId=findDuplicate(d);
- if(dupId)errors.push('__DUP__');
  const cant=vi.reduce((a,i)=>a+i[2],0);                    // total cajas + bandejas
  const kgTotal=vi.reduce((a,i)=>a+(i[0]==='pina'?0:medida(i[0],i[1],i[2]).valor),0);
  const uniPina=vi.reduce((a,i)=>a+(i[0]==='pina'?medida(i[0],i[1],i[2]).valor:0),0);
@@ -381,8 +381,8 @@ function validateDraft(d){
 let lastValid={ok:false};
 function syncAndValidate(){
  const v=validateDraft(draft);lastValid=v;
- const dupLink=v.dupId?`<p class="flag" style="margin-top:0">Duplicado: mismo cliente, producto, grado y fecha que <a href="#" id="vDup" style="color:#fff;text-decoration:underline">#${v.dupId}</a>. Revisa antes de guardar.</p>`:'';
- const errs=v.errors.filter(e=>e!=='__DUP__');
+ const dupLink=v.dupId?`<p class="flag blk" style="margin-top:0">Posible duplicado de <a href="#" id="vDup">#${v.dupId}</a>: mismo cliente y misma OC, o mismo producto, grado, cantidad y fecha. Revísalo; igual puedes guardarlo.</p>`:'';
+ const errs=v.errors;
  $('ofValid').innerHTML=`
   <h3>Validación</h3>
   ${dupLink}
@@ -430,6 +430,7 @@ function onSaveClick(){
   `<table class="difftbl"><thead><tr><th>Campo</th><th>Antes</th><th>Después</th></tr></thead><tbody>${lines.map(l=>`<tr><td>${esc(l[0])}</td><td class="mut">${esc(l[1])}</td><td><b>${esc(l[2])}</b></td></tr>`).join('')}</tbody></table>
    ${d.id!=null?`<p class="note">Motivo: ${esc(d.motivo)}</p>`:''}
    ${isLate(d)?`<p class="flag t">Se marcará como “Tardío · adenda”.</p>`:''}
+   ${!editing&&lastValid.dupId?`<p class="flag blk">Posible duplicado de #${lastValid.dupId}. Se guardará marcado para que lo revisen.</p>`:''}
    ${(()=>{if(!editing)return '';const st2=estadoTrasEdicion(d._orig.it,validItems(d.it),d.st);if(st2===d.st)return '';
     const por=st2==='Modificado'?'cambió el tipo de producto':st2==='Con faltante'?'queda con menos cantidad que la pedida':'vuelve a revisión del jefe de patio';
     return `<p class="note">El pedido pasará de “${esc(d.st)}” a “<b style="color:${ST[st2]}">${esc(st2)}</b>”: ${esc(por)}.</p>`})()}`,
@@ -462,7 +463,7 @@ function commitSave(){
   const id=nextId();
   const o={id,cli:d.cli,ch:d.ch,hr:now,fecha:d.fecha,st:'Recibido',ru:rutaDe(d.cli),it:vi,obs:d.obs,raw:`Ingresado por ${ROLES[S.role].person}${d.obs?'\nNota: '+d.obs:''}`};
   if(late)o.late=1;
-  const dupId=findDuplicate(d);if(dupId)o.dup=dupId; // informativo (guardar ya estaba bloqueado si hay dup)
+  const dupId=findDuplicate(d);if(dupId)o.dup=dupId; // se guarda igual, marcado como posible duplicado
   const h=[[now,`Creado (${CH[d.ch].n})`,ROLES[S.role].person]];
   HIST[id]=h;o._hist=h;
   O.push(o);saveOrders();
@@ -946,7 +947,7 @@ function toast(msg){
 function simularPortal(){
  if(O.some(o=>o.sim))return 0;
  const hr=getNow(),oc10=()=>String(Math.floor(1e9+Math.random()*9e9));
- SIM_PORTAL.forEach(s=>{const id=nextId(),oc=oc10(),it=s.it.map(i=>[...i]),d={id:null,cli:s.cli,fecha:s.fecha,it};
+ SIM_PORTAL.forEach(s=>{const id=nextId(),oc=oc10(),it=s.it.map(i=>[...i]),d={id:null,cli:s.cli,fecha:s.fecha,ch:'portal',oc,it};
   const o={id,cli:s.cli,ch:'portal',oc,hr,fecha:s.fecha,st:'Recibido',ru:rutaDe(s.cli),it,sim:1,
    raw:`Archivo: portal_OC_${oc}.xlsx (formato ${s.fmt})\nN° OC: ${oc}\n${it.map(([f,g,n])=>`${prod(f,g)} · ${n} ${unidad(f,g,n)}`).join('\n')}`};
   if(isLate(d))o.late=1;
