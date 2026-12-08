@@ -189,7 +189,7 @@ function onAcuerdo(o){
 function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
  // Regla de edición
  let editHTML='';
- if(!activo(o)){editHTML='';}                          // Despachado o Anulado: sin botón
+ if(!activo(o)||S.role!=='asis'){editHTML='';}         // Despachado, Anulado o rol patio (solo consulta): sin botón
  else if(pastCutoff()){editHTML=`<p class="flag t" style="margin-top:12px">Pasado el corte: los cambios se gestionan como adenda.</p>`;}
  else{editHTML=`<button class="btn" id="drEdit" style="margin-top:12px">Editar pedido</button>`;}
  $('drawer').innerHTML=`<button class="x" id="drX" aria-label="Cerrar">×</button>
@@ -214,7 +214,7 @@ function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
 
 // Reprogramar (día anterior / siguiente) y anular: solo pedidos activos (ni despachados ni anulados).
 function accionesHTML(o){
- if(!activo(o))return '';
+ if(!activo(o)||S.role!=='asis')return '';          // el jefe de patio solo consulta la Bandeja
  const seq=DIAS.map(d=>d.iso),i=seq.indexOf(o.fecha),prev=seq[i-1],next=seq[i+1];
  return `<div class="formbtns" style="margin-top:12px">
   ${prev?`<button type="button" class="chip" data-rep="${esc(prev)}">← Reprogramar al ${esc(diaCorto(prev))}</button>`:''}

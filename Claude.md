@@ -167,7 +167,8 @@ Duplicado (RN-11, regla vigente)
 - La marca se quita sola cuando deja de cumplirse (anulado, despachado, cambió de fecha o ya no
   coincide), con nota "Sistema" en el historial (`limpiarDuplicados`).
 
-Anular y reprogramar (drawer de la Bandeja, ambos roles, motivo obligatorio)
+Editar, anular y reprogramar (drawer de la Bandeja, solo asis, motivo obligatorio; el jefe de patio
+ve la Bandeja y el detalle del pedido solo para consulta, sin esos botones)
 - Anular: pedido activo → Anulado; se borran falta y acuerdo. No usa stock, no se confirma, no
   entra en la hoja; si estaba en la base, sale por adenda ("anulado").
 - Reprogramar: solo al día anterior o al siguiente (dentro de los 3 días), a cualquier hora.
