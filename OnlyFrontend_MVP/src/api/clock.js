@@ -39,9 +39,10 @@ function getNow() {
   return `${h}:${m}`;
 }
 
-// ¿Ya pasó el corte de las 16:30?
+// ¿Ya pasó el corte de las 16:30? A las 16:30 exactas todavía entra en la base (≤ 16:30);
+// es tardío desde las 16:31 (Control 4, DEF-01).
 function pastCutoff() {
-  return clock.min >= CORTE_MIN;
+  return clock.min > CORTE_MIN;
 }
 
 // Simular la hora (modo demo). Acepta "HH:MM".

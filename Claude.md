@@ -110,6 +110,7 @@ Pedido (elemento de O):
   falta?,                     // 'espera' | 'derivado' | 'respondido' (faltante sin resolver)
   deriv?, resp?,              // {msg, hr, autor}: mensaje del jefe al derivar / respuesta del asistente
   lin?,                       // {índice de línea: 'sust'|'menor'}: no mezclar ambas en una línea
+  esp?,                       // {clave de stock: 1}: productos para los que "llega fruta hoy"
   raw?, obs?,                 // mensaje original / observación interna
   dup?,                       // id del pedido del que es posible duplicado
   late?,                      // 1 = tardío, va en adenda
@@ -187,10 +188,13 @@ Stock diario (CU-05, solo patio)
 Confirmar (CU-06/07/08/13, solo patio)
 - Disponible = stock efectivo − cantidades confirmadas de pedidos Confirmados o Despachados.
 - Flujo normal en 3 toques (RNF-01): pedido → Confirmar pedido → Confirmar.
-- Faltante (RN-06, RF-08): al abrir el detalle un Recibido sin stock suficiente pasa a Con faltante;
-  "¿Llega fruta en el día?":
-  - Sí → `falta='espera'`; al corregir el stock se vuelve a verificar.
-  - No → "Derivar al asistente" con mensaje OBLIGATORIO (sustituto propuesto o cantidad posible):
+- Faltante (RN-06, RF-08): al abrir el detalle, un Recibido con una línea sin stock suficiente O SIN
+  STOCK INGRESADO pasa a Con faltante (excepto si ese día aún no hay ningún stock, ni ingresado ni
+  saldo del día anterior: primero se ingresa en Stock diario). Ambos casos cuentan como faltante y preguntan
+  "¿Llega fruta en el día?" POR PRODUCTO (clave de stock): que llegue uno no significa que lleguen todos.
+  - Sí (por producto) → `esp[clave]=1`; `falta='espera'` cuando todos los faltantes están cubiertos.
+    Al corregir el stock se vuelve a verificar. "Ya no llega" revierte la respuesta.
+  - No (en algún producto) o todos en espera → "Derivar al asistente" con mensaje OBLIGATORIO (sustituto propuesto o cantidad posible):
     `falta='derivado'`, `deriv={msg,hr,autor}`. Mientras está derivado no se puede confirmar
     (tampoco con "Confirmar todo").
   - El asistente SOLO responde (textarea obligatorio, en el drawer de la Bandeja): `falta='respondido'`,
@@ -240,17 +244,17 @@ Hoja de ruta (CU-11/12/14, solo patio)
   y solo alerta.
 - Estados: v2 (State, C3) tiene 5 estados y transiciones cerradas. El MVP agrega Anulado,
   Reprogramar, Deshacer despacho y Confirmado → Recibido / Modificado / Con faltante al editar.
-- Stock de plátano por familia sin grado vs RF-06 "por producto y grado" (decisión del equipo).
+- Stock: RF-06 ya está alineado con el MVP (plátano por familia sin grado, piña por calibre,
+  barraganete; corregible todo el día). No hay diferencia pendiente.
 - Adendas: v2 asigna CU-12 al asistente; en el MVP el asistente no ve la Hoja de ruta y la adenda
   la emite el jefe de patio (`EMISOR_ADENDA`).
 - Edición post-corte: el MVP la bloquea; v2 (C4 CP-04, RN-09) espera que el cambio entre por
   adenda.
-- Corte: v2 (C4) dice que 16:30 exacto entra en la base y desde 16:31 es tardío. El MVP usa
-  `pastCutoff()` con `>=`, así que 16:30 ya cuenta como post-corte. Es el defecto DEF-01 del C4.
+- Corte: alineado con v2 (C4, DEF-01 corregido). `pastCutoff()` usa `>`: a las 16:30 exactas el
+  pedido aún entra en la base; es tardío y la base se puede generar desde las 16:31.
 - Arquitectura objetivo FastAPI/PostgreSQL (C3) vs MVP solo frontend.
 
 ## 11. Deuda conocida (no copiarla; corregir solo si se pide)
-- DEF-01: `pastCutoff()` usa `>=` en vez de `>`.
 - `kg = n*18` en app.js no se usa (usar `medida()`).
 - S.f.flag 'dup' y 'late' filtran la Bandeja, pero ningún control los activa (solo 'derivado').
 - Código antiguo con valores sin `esc()` (o.ru, o.st, o.hr, CH[].n). En código nuevo, escapar todo.

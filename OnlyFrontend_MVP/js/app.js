@@ -4,7 +4,7 @@
 // =====================================================================
 import { ROLES, SCREENS, GENERADOR_BASE, EMISOR_ADENDA, DESPACHADOR, CH, ST, FAM, CLI, RUTAS, CHOFERES, O, HIST, SIM_PORTAL, prod, unidad, medida, rutaDe, histDe } from './data.js';
 import { DEMO_HOY, DEMO_MANANA, DEMO_PASADO, getToday, getNow, getNowMinutes, pastCutoff, setNow, setToday, tomorrow, yesterday } from '../src/api/clock.js';
-import { nombreStock, unidadStock, filasStock, getStock, saveStock, asignado, diffStock, resetStock, arrastre } from '../src/api/stock.js';
+import { nombreStock, unidadStock, filasStock, getStock, saveStock, asignado, diffStock, resetStock, arrastre, stockEfectivo } from '../src/api/stock.js';
 import { cfDe, verificar, planConfirmarTodo } from '../src/api/confirmar.js';
 import { PC_TXT, postCorte, getAsig, setChofer, choferDe, moverPedido, resetAsig } from '../src/api/rutas.js';
 import { SALIDA_MIN, getHoja, armarHoja, pendientes, vigente, cambiosPendientes, despachable, generarBase, emitirAdenda, despachar, deshacerDespacho, resetHojas } from '../src/api/hoja.js';
@@ -454,7 +454,7 @@ function commitSave(){
   const st2=estadoTrasEdicion(o.it,vi,o.st),st1=o.st;
   o.cli=d.cli;o.fecha=d.fecha;o.it=vi;o.obs=d.obs;o.st=st2;
   // las cantidades confirmadas (CU-06) ya no corresponden a las líneas editadas
-  delete o.cf;delete o.lin;
+  delete o.cf;delete o.lin;delete o.esp;
   // historial
   const h=HIST[o.id]||(HIST[o.id]=histDe(o)),quien=ROLES[S.role].person+(d.motivo?` · ${d.motivo}`:'');
   lines.forEach(l=>h.unshift([now,`${l[0]}: ${l[1]} → ${l[2]}`,quien]));
@@ -598,14 +598,40 @@ const cfAlts=it=>Object.entries(FAM).flatMap(([f,v])=>(v.grados.length?v.grados.
 // Una línea no mezcla sustituto y menor cantidad: o.lin[i] = 'sust' | 'menor' hasta confirmar.
 const cfLin=(o,i)=>(o.lin||{})[i];
 
-// A. Al mostrar el detalle: si falta stock, el pedido pasa a 'Con faltante' (RN-06).
+// Líneas sin stock disponible: con stock insuficiente (falta) o sin stock ingresado (sin). Ambas cuentan como
+// faltante, porque sin stock registrado no hay fruta con la que confirmar (RN-06).
+const cfFaltIdx=v=>v.L.map((x,i)=>x.falta||x.sin?i:-1).filter(i=>i>=0);
+// Texto de una línea sin stock: "faltan N" o "sin stock ingresado".
+const cfFaltTxt=x=>x.sin?'sin stock ingresado':`faltan ${x.falta.toLocaleString('es-CL')}`;
+
+// A. Al mostrar el detalle: si falta stock (o no hay stock ingresado), el pedido pasa a 'Con faltante' (RN-06).
 // Solo desde Recibido (State: Modificado solo avanza a Confirmado).
 function cfCheckFalta(o){
  if(o.st!=='Recibido')return;
- const v=verificar(o);if(!v.falta)return;
+ const v=verificar(o),idx=cfFaltIdx(v);if(!idx.length)return;
+ // si ese día aún no hay NINGÚN stock (ni ingresado ni saldo del día anterior), no se marca faltante:
+ // primero hay que ingresar el stock en Stock diario
+ if(!Object.keys(stockEfectivo(o.fecha)).length)return;
  o.st='Con faltante';
- hpush(o,'Falta stock: '+v.L.map((x,i)=>x.falta?`${prod(o.it[i][0],o.it[i][1])} faltan ${x.falta}`:'').filter(Boolean).join('; '));
+ hpush(o,'Falta stock: '+idx.map(i=>`${prod(o.it[i][0],o.it[i][1])} ${cfFaltTxt(v.L[i])}`).join('; '));
  saveOrders();
+}
+
+// "¿Llega fruta en el día?" se responde POR PRODUCTO (clave de stock): que llegue uno no significa que lleguen
+// todos. o.esp = {clave:1} productos que llegan hoy; falta='espera' cuando todos los faltantes están cubiertos.
+// "No" (solo en pantalla, cfs.no[id]) habilita derivar al asistente.
+function cfLlega(o,i,si){
+ const v=verificar(o),x=v.L[i];if(!x)return;
+ cfs.no=cfs.no||{};const nos=(cfs.no[o.id]||[]).filter(k=>k!==x.k);
+ if(si){
+  o.esp=o.esp||{};o.esp[x.k]=1;cfs.no[o.id]=nos;
+  hpush(o,`Llega fruta en el día: ${nombreStock(x.k)} · en espera`);
+ }else{
+  if(o.esp)delete o.esp[x.k];cfs.no[o.id]=[...nos,x.k];
+  if(o.falta==='espera')delete o.falta;
+ }
+ if(cfFaltIdx(v).every(j=>(o.esp||{})[v.L[j].k]))o.falta='espera';else if(o.falta==='espera')delete o.falta;
+ saveOrders();if(si)toast(`${nombreStock(x.k)}: en espera de fruta`);confirmar();
 }
 
 function confirmar(){
@@ -638,12 +664,19 @@ function cfDetHTML(o){
  if(isC){}
  else if(o.falta==='derivado')blk=`<p class="flag t blk">Esperando respuesta del asistente.<br>Tu mensaje · ${esc(dv.hr||'')}: ${esc(dv.msg||'')}</p>`;
  else if(o.falta==='respondido'){
-  const hayF=v.L.some((x,i)=>x.falta&&cfLin(o,i)!=='menor');
+  const hayF=cfFaltIdx(v).some(i=>cfLin(o,i)!=='menor');
   blk=`<p class="flag t blk">Respuesta del asistente · ${esc(rp.hr||'')}: ${esc(rp.msg||'')}</p>
   <div class="formbtns" style="margin-top:12px"><button type="button" class="chip" id="cfSust" ${hayF?'':'disabled style="opacity:.5"'}>Registrar sustituto</button><button type="button" class="chip" id="cfMenor">Registrar menor cantidad</button></div>`}
- else if(o.st==='Con faltante'&&v.falta)blk=`<p class="flag blk">${o.falta==='espera'?'En espera de fruta. Corrige el <a href="#stock">Stock diario</a> cuando llegue y se vuelve a verificar.<br>':''}¿Llega fruta en el día?</p>
-  <div class="formbtns" style="margin-top:12px">${o.falta==='espera'?'':'<button type="button" class="chip" id="cfEspera">Sí, llega hoy</button>'}${o.falta==='espera'||cfs.no===o.id?'<button type="button" class="btn" id="cfDerivar">Derivar al asistente</button>':'<button type="button" class="chip" id="cfNo">No</button>'}</div>`;
- else if(o.st==='Modificado'&&v.falta)blk=`<p class="flag blk">El sustituto no tiene stock suficiente. Corrige el <a href="#stock">Stock diario</a> y se vuelve a verificar.</p>`;
+ else if(o.st==='Con faltante'&&cfFaltIdx(v).length){
+  // una pregunta por producto sin stock (los que comparten clave de stock, como los grados de plátano, van juntos)
+  const idx=cfFaltIdx(v),esp=o.esp||{},nos=(cfs.no||{})[o.id]||[],todos=idx.every(i=>esp[v.L[i].k]),vistos=new Set();
+  blk=`<p class="flag blk">${todos?'En espera de fruta. Corrige el <a href="#stock">Stock diario</a> cuando llegue y se vuelve a verificar.':'¿Llega fruta en el día? Responde por cada producto: que llegue uno no significa que lleguen todos.'}</p>
+  <ul class="cfq">${idx.filter(i=>!vistos.has(v.L[i].k)&&vistos.add(v.L[i].k)).map(i=>{const x=v.L[i],det=`${esc(nombreStock(x.k))} · ${esc(cfFaltTxt(x))}`;
+   return esp[x.k]?`<li><b>${det}</b> · <span class="note">llega hoy, en espera</span><div class="formbtns"><button type="button" class="chip cfNoL" data-i="${i}">Ya no llega</button></div></li>`
+   :nos.includes(x.k)?`<li><b>${det}</b> · <span class="note">no llega</span><div class="formbtns"><button type="button" class="chip cfEsp" data-i="${i}">Sí, llega hoy</button></div></li>`
+   :`<li><b>${det}</b><div class="formbtns"><button type="button" class="chip cfEsp" data-i="${i}">Sí, llega hoy</button><button type="button" class="chip cfNoL" data-i="${i}">No</button></div></li>`}).join('')}</ul>
+  ${todos||nos.length?'<div class="formbtns" style="margin-top:12px"><button type="button" class="btn" id="cfDerivar">Derivar al asistente</button></div>':''}`}
+ else if(o.st==='Modificado'&&cfFaltIdx(v).length)blk=`<p class="flag blk">El sustituto no tiene stock disponible. Ingresa o corrige el <a href="#stock">Stock diario</a> y se vuelve a verificar.</p>`;
  return `<h2>Pedido #${o.id}</h2><p style="margin:4px 0 0">${esc(o.cli)} · ${esc(o.ru)} · <span class="st" style="color:${ST[o.st]}">${esc(o.st)}</span></p>
  <h3>Líneas</h3>
  <div class="scroll"><table class="stack"><thead><tr><th>Producto</th><th class="num">Pedida</th><th>Confirmada</th><th>Stock</th></tr></thead><tbody id="cfRows">${o.it.map((it,i)=>`<tr data-i="${i}">
@@ -660,8 +693,8 @@ function cfDetHTML(o){
 function cfWire(o){
  $('cfRows').querySelectorAll('.cfN').forEach(inp=>inp.oninput=e=>{cfs.v[o.id][+e.target.closest('tr').dataset.i]=e.target.validity.badInput?'x':e.target.value.trim();cfPaint(o)});
  if($('cfOk'))$('cfOk').onclick=()=>cfConfirmar(o);
- if($('cfEspera'))$('cfEspera').onclick=()=>{o.falta='espera';hpush(o,'Llega fruta en el día: queda en espera');saveOrders();toast(`#${o.id} en espera de fruta`);confirmar()};
- if($('cfNo'))$('cfNo').onclick=()=>{cfs.no=o.id;confirmar()};
+ $('cfDet').querySelectorAll('.cfEsp').forEach(b=>b.onclick=()=>cfLlega(o,+b.dataset.i,true));
+ $('cfDet').querySelectorAll('.cfNoL').forEach(b=>b.onclick=()=>cfLlega(o,+b.dataset.i,false));
  if($('cfDerivar'))$('cfDerivar').onclick=()=>cfDerivarMsg(o);
  if($('cfMenor'))$('cfMenor').onclick=()=>cfMenor(o);
  if($('cfSust'))$('cfSust').onclick=()=>cfSustituto(o);
@@ -690,7 +723,7 @@ function cfConfirmar(o){
   <table class="difftbl"><thead><tr><th>Producto</th><th>Pedida</th><th>Confirmada</th></tr></thead><tbody>${o.it.map((it,i)=>`<tr><td>${esc(prod(it[0],it[1]))}</td><td class="mut">${it[2]} ${esc(unidad(it[0],it[1],it[2]))}</td><td><b>${c[i]} ${esc(unidad(it[0],it[1],c[i]))}</b></td></tr>`).join('')}</tbody></table>`,
   'Confirmar',()=>{
    const dif=o.it.map((it,i)=>c[i]!==it[2]?`${prod(it[0],it[1])} ${it[2]} → ${c[i]} ${unidad(it[0],it[1],c[i])}`:'').filter(Boolean);
-   o.st='Confirmado';o.cf=c;delete o.falta;delete o.deriv;delete o.resp;delete o.lin;   // el flujo queda en el historial
+   o.st='Confirmado';o.cf=c;delete o.falta;delete o.deriv;delete o.resp;delete o.lin;delete o.esp;   // el flujo queda en el historial
    hpush(o,'Confirmado'+(dif.length?' · '+dif.join('; '):''));saveOrders();
    const dia=cfDia(o.fecha),i=dia.findIndex(x=>x.id===o.id),nx=dia.slice(i+1).concat(dia.slice(0,i)).find(x=>CF_PEND.includes(x.st));
    cfs.sel=nx?nx.id:null;toast(`Pedido #${o.id} confirmado`);confirmar();
@@ -707,7 +740,7 @@ function cfConfirmarTodo(){
    ${p.no.length?`<p class="flag blk">No se confirman ${p.no.length}: ${esc(p.no.map(x=>`#${x.o.id} ${x.deriv?'esperando respuesta del asistente':x.sin?'sin stock ingresado':'falta stock'}`).join(', '))}. Resuélvelos uno por uno.</p>`:''}`,
   p.ok.length?'Confirmar todo':'Entendido',()=>{
    if(!p.ok.length)return;
-   p.ok.forEach(o=>{o.cf=cfDe(o);o.st='Confirmado';delete o.falta;delete o.deriv;delete o.resp;delete o.lin;delete cfs.v[o.id];hpush(o,'Confirmado (confirmar todo)')});
+   p.ok.forEach(o=>{o.cf=cfDe(o);o.st='Confirmado';delete o.falta;delete o.deriv;delete o.resp;delete o.lin;delete o.esp;delete cfs.v[o.id];hpush(o,'Confirmado (confirmar todo)')});
    saveOrders();
    if(p.ok.some(o=>o.id===cfs.sel))cfs.sel=null;
    toast(`${p.ok.length} ${p.ok.length===1?'pedido confirmado':'pedidos confirmados'}`);confirmar();
@@ -717,11 +750,11 @@ function cfConfirmarTodo(){
 // Derivar al asistente (RN-06, RF-08): mensaje OBLIGATORIO con el sustituto propuesto o la cantidad posible.
 // falta='derivado' + deriv={msg,hr,autor}. Mientras no responda, el pedido no se puede confirmar.
 function cfDerivarMsg(o){
- const fl=verificar(o).L.map((x,i)=>x.falta?`${prod(o.it[i][0],o.it[i][1])} (faltan ${x.falta.toLocaleString('es-CL')})`:'').filter(Boolean);
+ const v0=verificar(o),fl=cfFaltIdx(v0).map(i=>`${prod(o.it[i][0],o.it[i][1])} (${cfFaltTxt(v0.L[i])})`);
  openMensaje(`Derivar al asistente · pedido #${o.id}`,`<p class="note" style="margin-top:0">${esc(o.cli)}${fl.length?` · Falta: ${esc(fl.join(', '))}`:''}</p>`,
   'Mensaje para el asistente (sustituto propuesto o cantidad posible)','Ej. Propongo Plátano extra G2 en vez de G3 · Solo puedo enviar 140 cajas','Derivar al asistente',m=>{
    o.falta='derivado';o.deriv={msg:m,hr:getNow(),autor:ROLES[S.role].person};hpush(o,'Derivado al asistente: '+m);saveOrders();
-   delete cfs.no;toast(`#${o.id} derivado al asistente`);confirmar()});
+   if(cfs.no)delete cfs.no[o.id];toast(`#${o.id} derivado al asistente`);confirmar()});
 }
 
 // Menor cantidad acordada (RN-04, RF-07.1): cantidad confirmada del MISMO producto, entera, ≥ 1 y < pedida.
@@ -740,7 +773,7 @@ function cfMenor(o){
 // MISMAS unidades. La cantidad no cambia. Reemplaza la línea en it (el original queda en el historial);
 // el pedido queda 'Modificado' y se vuelve a verificar el stock.
 function cfSustituto(o){
- const v=verificar(o),lin=o.it.map((it,i)=>i).filter(i=>v.L[i].falta&&cfLin(o,i)!=='menor');if(!lin.length||o.falta!=='respondido')return;
+ const v=verificar(o),lin=cfFaltIdx(v).filter(i=>cfLin(o,i)!=='menor');if(!lin.length||o.falta!=='respondido')return;
  openModal(`Registrar sustituto · pedido #${o.id}`,`<p class="note" style="margin-top:0">Mismas unidades; la cantidad no cambia. Solo si el cliente aceptó (acordado con el asistente).</p>
   ${lin.map(i=>`<label class="f">${esc(itemTxt(o.it[i]))}<select class="sbSel" data-i="${i}"><option value="">Sin cambio</option>${cfAlts(o.it[i]).map(([f,g])=>`<option value="${esc(f+'|'+g)}">${esc(prod(f,g))}</option>`).join('')}</select></label>`).join('')}`,
   'Registrar sustituto',()=>{
@@ -842,7 +875,7 @@ function hoja(){
  <div class="head"><div><h1>Hoja de ruta</h1><p>Despacho ${esc(diaCorto(f))} · ${nRu} rutas · ${nPed} pedidos confirmados</p></div></div>
  <div class="filters" id="hjDays">${DIAS.map(d=>`<button type="button" class="chip" data-d="${esc(d.iso)}" aria-pressed="${d.iso===f}">${esc(d.label)}</button>`).join('')}</div>
  <div class="hjbar"><span>${H?`Versión base generada ${esc(H.base.hr)} por ${esc(H.base.autor)} · ${H.adendas.length} ${H.adendas.length===1?'adenda':'adendas'}`:'Sin versión base'}</span>
-  ${!H&&S.role===GENERADOR_BASE?`${pastCutoff()?'':'<span class="note">Disponible desde las 16:30</span>'}<button type="button" class="btn" id="hjBase" ${pastCutoff()?'':'disabled style="opacity:.5"'}>Generar versión base</button>`:''}
+  ${!H&&S.role===GENERADOR_BASE?`${pastCutoff()?'':'<span class="note">Disponible desde las 16:31</span>'}<button type="button" class="btn" id="hjBase" ${pastCutoff()?'':'disabled style="opacity:.5"'}>Generar versión base</button>`:''}
   <button type="button" class="chip" id="hjPrint">Imprimir / PDF</button></div>
  ${pend.length?`<div class="flag t blk hjpend"><b>${pend.length} ${pend.length===1?'pedido no entra':'pedidos no entran'} en la versión base</b><br>${pend.map(x=>`#${x.o.id} ${esc(x.o.cli)} · ${esc(x.motivo)}`).join('<br>')}</div>`:''}
  <div class="hjwrap">
@@ -881,7 +914,7 @@ function hjDocHTML(f,H,r,prev,vig){
   <td data-l="Estado"><span class="st" style="color:${ST[st]}">${esc(st)}</span></td>
   <td class="r" data-l="Despacho">${hjPuede(o,r,vig)?`<button type="button" class="chip hjDesp" data-id="${p.id}">Despachado</button>`:st==='Despachado'?`<span class="note">Despachado</span>${hjUndo(o)}`:'—'}</td></tr>`};
  return `<div class="hjdhead"><div>
-  <span class="note">${H?`Versión base · ${esc(H.base.hr)} · ${esc(H.base.autor)}`:`Vista previa${pastCutoff()?'':' · Disponible desde las 16:30'}`}</span>
+  <span class="note">${H?`Versión base · ${esc(H.base.hr)} · ${esc(H.base.autor)}`:`Vista previa${pastCutoff()?'':' · Disponible desde las 16:31'}`}</span>
   <h2>${esc(r)} · ${esc(ru.zona)}</h2>
   <p>${ch?`Chofer: ${esc(ch.nombre)} · ${esc(ch.patente)} (${esc(ch.tipo)})`:'<span style="color:var(--red)">Sin chofer asignado</span>'} · Salida 07:00 · ${esc(diaCorto(f))}</p>
   <p class="note">${hb.pedidos.length} ${hb.pedidos.length===1?'pedido':'pedidos'} · ${esc(totTxt(t))}</p></div>

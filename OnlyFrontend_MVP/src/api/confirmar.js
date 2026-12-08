@@ -7,6 +7,7 @@
 //  - deriv:  {msg, hr, autor} mensaje del jefe de patio al derivar (obligatorio).
 //  - resp:   {msg, hr, autor} respuesta del asistente con lo acordado con el cliente (obligatoria).
 //  - lin:    {índiceDeLínea: 'sust'|'menor'} para no mezclar sustituto y menor cantidad en una línea.
+//  - esp:    {claveDeStock: 1} productos para los que el jefe de patio respondió "llega fruta hoy".
 // =====================================================================
 import { O } from '../../js/data.js';
 import { claveStock, stockEfectivo } from './stock.js';   // misma agrupación que Stock diario

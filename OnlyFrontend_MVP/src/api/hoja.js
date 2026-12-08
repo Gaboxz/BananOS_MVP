@@ -81,7 +81,7 @@ function despachable(o){return !!o&&o.st==='Confirmado'&&o.fecha===getToday()&&g
 
 // CU-11: genera la versión base (solo después del corte y una sola vez por fecha).
 function generarBase(fecha,autor){
- if(!pastCutoff())return {ok:false,error:'La versión base se genera después del corte (16:30).'};
+ if(!pastCutoff())return {ok:false,error:'La versión base se genera después del corte (desde las 16:31).'};
  if(mem[fecha])return {ok:false,error:'Ya existe una versión base para este día.'};
  const rutas=armarHoja(fecha);
  mem[fecha]={base:{hr:getNow(),autor,rutas},adendas:[]};escribir();
