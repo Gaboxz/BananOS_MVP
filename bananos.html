@@ -1,15 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
 
-<!-- =====================================================================
-     BananOS demo — prototipo solo frontend (datos de ejemplo, sin backend)
-     Estructura del proyecto:
-       index.html      → metadatos, fuente y marcado (login, app, panel lateral)
-       css/styles.css  → todos los estilos
-       js/data.js      → datos de ejemplo (roles, pantallas, canales, pedidos…)
-       js/app.js       → lógica de la interfaz (importa los datos de data.js)
-     ===================================================================== -->
-
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -21,22 +12,6 @@
 
 <!-- Estilos -->
 <style>
-/* =====================================================================
-   NOTAS DE DISEÑO
-   VOICE   herramienta interna de operaciones, sobria y densa
-   IDEA    el pizarrón de pedidos del patio: una lista única donde convergen portal, correo y WhatsApp
-   PICTURE la bandeja misma: tabla de pedidos con canal, estado y alertas, más el mensaje original al abrir uno
-   COLOUR  blanco, tinta verde muy oscura, amarillo plátano en la barra superior, verde hoja de apoyo, rojo para tardíos/duplicados
-   TYPE    Schibsted Grotesk en todo
-   LAYOUT  barra amarilla con logo y rol; título + reloj de corte; tira de cifras; filtros; tabla. Teléfono: tarjetas apiladas
-   ===================================================================== */
-
-
-/* =====================================================================
-   1. VARIABLES Y TEMA (claro / oscuro)
-   light-dark(claro, oscuro) elige el color según el tema activo.
-   El tema sigue al sistema, pero se puede forzar con data-theme.
-   ===================================================================== */
 :root{
   color-scheme:light dark;
 
@@ -59,10 +34,6 @@
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 
-
-/* =====================================================================
-   2. BASE / RESET
-   ===================================================================== */
 *{
   box-sizing:border-box;
   min-width:0;                           /* evita que los hijos de grid/flex desborden */
