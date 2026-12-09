@@ -1,0 +1,3372 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<!-- =====================================================================
+     BananOS demo — prototipo solo frontend (datos de ejemplo, sin backend)
+     Estructura del proyecto:
+       index.html      → metadatos, fuente y marcado (login, app, panel lateral)
+       css/styles.css  → todos los estilos
+       js/data.js      → datos de ejemplo (roles, pantallas, canales, pedidos…)
+       js/app.js       → lógica de la interfaz (importa los datos de data.js)
+     ===================================================================== -->
+
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BananOS demo</title>
+
+<!-- Fuente Schibsted Grotesk desde Google Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<!-- Estilos -->
+<style>
+/* =====================================================================
+   NOTAS DE DISEÑO
+   VOICE   herramienta interna de operaciones, sobria y densa
+   IDEA    el pizarrón de pedidos del patio: una lista única donde convergen portal, correo y WhatsApp
+   PICTURE la bandeja misma: tabla de pedidos con canal, estado y alertas, más el mensaje original al abrir uno
+   COLOUR  blanco, tinta verde muy oscura, amarillo plátano en la barra superior, verde hoja de apoyo, rojo para tardíos/duplicados
+   TYPE    Schibsted Grotesk en todo
+   LAYOUT  barra amarilla con logo y rol; título + reloj de corte; tira de cifras; filtros; tabla. Teléfono: tarjetas apiladas
+   ===================================================================== */
+
+
+/* =====================================================================
+   1. VARIABLES Y TEMA (claro / oscuro)
+   light-dark(claro, oscuro) elige el color según el tema activo.
+   El tema sigue al sistema, pero se puede forzar con data-theme.
+   ===================================================================== */
+:root{
+  color-scheme:light dark;
+
+  --bg:light-dark(#ffffff,#121510);      /* fondo general */
+  --ink:light-dark(#14200f,#eef1e6);     /* color de texto principal */
+  --mut:light-dark(#5d6656,#a3ab98);     /* texto secundario / apagado */
+  --line:light-dark(#e3e6dc,#2b3127);    /* bordes y separadores */
+  --panel:light-dark(#f6f7f1,#1a1e17);   /* fondo de paneles y cabeceras de tabla */
+
+  --ban:#f5c518;                         /* amarillo plátano (barra superior, login) */
+  --banInk:#1c1a05;                      /* texto sobre el amarillo */
+
+  --leaf:light-dark(#2f6b2a,#7cc46f);    /* verde hoja: acento y "Confirmado" */
+  --red:light-dark(#c62a1d,#ff7466);     /* alertas: duplicado, faltante */
+  --blue:light-dark(#1f5fae,#7fb2f0);    /* canal Portal / estado Recibido */
+  --wa:light-dark(#178a4c,#5fd394);      /* canal WhatsApp */
+  --amber:light-dark(#9a6a00,#f2c14e);   /* canal Correo / tardíos / modificado */
+}
+/* Forzar tema manualmente (opcional) */
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+
+
+/* =====================================================================
+   2. BASE / RESET
+   ===================================================================== */
+*{
+  box-sizing:border-box;
+  min-width:0;                           /* evita que los hijos de grid/flex desborden */
+}
+
+/* Cualquier elemento con atributo hidden se oculta siempre */
+[hidden]{display:none!important}
+
+html,body{height:100%}
+
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font:15px/1.5 "Schibsted Grotesk",system-ui,sans-serif;
+  overflow-x:clip;
+}
+
+/* Los controles de formulario heredan fuente y color */
+button,input,select{
+  font:inherit;
+  color:inherit;
+}
+
+/* Margen lateral responsivo (respeta zonas seguras en móviles) */
+.pad{
+  padding-left:max(4vw,16px,env(safe-area-inset-left,0px));
+  padding-right:max(4vw,16px,env(safe-area-inset-right,0px));
+}
+
+
+/* =====================================================================
+   3. PANTALLA DE LOGIN
+   Dos columnas: ilustración amarilla a la izquierda, formulario a la derecha
+   ===================================================================== */
+#login{
+  min-height:100%;
+  display:grid;
+  grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);
+}
+
+/* --- Columna izquierda: arte con logo, titular y dibujo de bananas --- */
+.lg-art{
+  background:var(--ban);
+  color:var(--banInk);
+  padding:48px max(4vw,16px);
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  position:relative;
+  overflow:hidden;
+}
+.lg-art svg{                             /* dibujo decorativo en la esquina */
+  position:absolute;
+  right:-40px;
+  bottom:-30px;
+  width:min(520px,90%);
+  height:auto;
+}
+.lg-art h1{
+  font-size:clamp(34px,4.6vw,52px);
+  line-height:1.05;
+  letter-spacing:-.02em;
+  margin:0;
+  max-width:11em;
+  position:relative;
+}
+.lg-art p{
+  max-width:28em;
+  position:relative;
+  margin:12px 0 0;
+}
+
+/* --- Logo (círculo con "B" + nombre), usado en login y barra superior --- */
+.logo{
+  font-weight:800;
+  font-size:22px;
+  letter-spacing:-.02em;
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.logo i{
+  width:26px;
+  height:26px;
+  border-radius:50%;
+  background:var(--banInk);
+  display:inline-grid;
+  place-items:center;
+  color:var(--ban);
+  font-style:normal;
+  font-size:14px;
+}
+
+/* --- Columna derecha: formulario de ingreso --- */
+.lg-form{
+  padding:48px max(4vw,16px);
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  gap:16px;
+  max-width:520px;
+}
+.lg-form h2{
+  font-size:26px;
+  margin:0;
+  letter-spacing:-.01em;
+}
+
+/* --- Tarjetas para elegir rol (Asistente / Jefe de patio) --- */
+.roles{
+  display:grid;
+  gap:10px;
+}
+.role{
+  display:grid;
+  grid-template-columns:auto 1fr;
+  gap:4px 14px;
+  align-items:center;
+  text-align:left;
+  padding:16px;
+  border:1.5px solid var(--line);
+  border-radius:12px;
+  background:var(--bg);
+  cursor:pointer;
+}
+.role:hover{border-color:var(--leaf)}
+.role[aria-pressed=true]{                /* rol seleccionado */
+  border-color:var(--leaf);
+  background:color-mix(in srgb,var(--leaf) 8%,var(--bg));
+}
+.role b{font-size:17px}
+.role small{
+  grid-column:2;
+  color:var(--mut);
+  font-size:14px;
+}
+.role .ic{                               /* cuadro del ícono */
+  grid-row:span 2;
+  width:44px;
+  height:44px;
+  border-radius:10px;
+  background:var(--panel);
+  display:grid;
+  place-items:center;
+}
+
+/* --- Campos de texto (usuario y contraseña) --- */
+label.f{
+  display:grid;
+  gap:4px;
+  font-size:14px;
+  color:var(--mut);
+}
+label.f input{
+  padding:11px 12px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:16px;                        /* 16px evita el zoom automático en iOS */
+}
+
+/* --- Botón principal y texto de nota (se reutilizan en toda la app) --- */
+.btn{
+  padding:12px 18px;
+  border-radius:10px;
+  border:0;
+  background:var(--ink);
+  color:var(--bg);
+  font-weight:700;
+  cursor:pointer;
+  min-height:44px;                       /* tamaño mínimo táctil */
+}
+.btn:hover{opacity:.9}
+.note{
+  font-size:13px;
+  color:var(--mut);
+}
+.note.err{color:var(--red)}              /* mensaje de error (ej. login) */
+
+
+/* =====================================================================
+   4. APP PRINCIPAL — contenedor y barra superior
+   ===================================================================== */
+#app{
+  min-height:100%;
+  display:flex;
+  flex-direction:column;
+}
+
+/* --- Barra amarilla fija arriba: logo + pestañas + usuario --- */
+header.top{
+  background:var(--ban);
+  color:var(--banInk);
+  display:flex;
+  align-items:center;
+  gap:16px;
+  flex-wrap:wrap;
+  padding-block:10px;
+  position:sticky;
+  top:0;
+  z-index:5;
+}
+
+/* --- Pestañas de navegación (según el rol) --- */
+nav.tabs{
+  display:flex;
+  gap:4px;
+  flex-wrap:wrap;
+  flex:1;
+}
+nav.tabs a{
+  padding:8px 12px;
+  border-radius:8px;
+  text-decoration:none;
+  color:var(--banInk);
+  font-weight:600;
+  font-size:14px;
+  white-space:nowrap;
+}
+nav.tabs a[aria-current=page]{           /* pestaña activa */
+  background:var(--banInk);
+  color:var(--ban);
+}
+nav.tabs a.off{opacity:.55}              /* pantalla aún no construida */
+
+/* --- Nombre del usuario y botón "Salir" --- */
+.who{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  font-size:14px;
+  font-weight:600;
+}
+.who button{
+  background:transparent;
+  border:1.5px solid var(--banInk);
+  border-radius:8px;
+  padding:6px 10px;
+  cursor:pointer;
+  color:var(--banInk);
+  font-weight:600;
+}
+
+/* --- Área central donde se dibuja cada pantalla --- */
+main{
+  flex:1;
+  padding-block:28px 48px;
+}
+
+
+/* =====================================================================
+   5. BANDEJA — encabezado, reloj de corte y tira de cifras
+   ===================================================================== */
+
+/* --- Encabezado de pantalla: título a la izquierda, reloj a la derecha --- */
+.head{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-end;
+  gap:16px;
+  flex-wrap:wrap;
+  margin-bottom:20px;
+}
+.head h1{
+  font-size:clamp(30px,3.6vw,40px);
+  line-height:1.05;
+  letter-spacing:-.02em;
+  margin:0;
+}
+.head p{
+  margin:6px 0 0;
+  color:var(--mut);
+}
+
+/* --- Reloj de corte (hora límite de pedidos) con barra de progreso --- */
+.cut{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:10px 14px;
+  border-radius:10px;
+  background:var(--panel);
+  border:1px solid var(--line);
+}
+.cut b{
+  font-size:22px;
+  font-variant-numeric:tabular-nums;     /* números de ancho fijo */
+}
+.cut .bar{
+  width:120px;
+  height:6px;
+  border-radius:3px;
+  background:var(--line);
+  overflow:hidden;
+}
+.cut .bar i{                             /* parte rellena de la barra */
+  display:block;
+  height:100%;
+  background:var(--amber);
+}
+
+/* --- Tira de cifras: total de cajas por producto (informativo) --- */
+.stats{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));
+  gap:1px;                               /* el gap deja ver el fondo como separador */
+  background:var(--line);
+  border:1px solid var(--line);
+  border-radius:12px;
+  overflow:hidden;
+  margin-bottom:20px;
+}
+.stat{
+  background:var(--bg);
+  padding:14px 16px;
+  text-align:left;
+  border:0;
+}
+.stat b{
+  display:block;
+  font-size:30px;
+  line-height:1.1;
+  letter-spacing:-.02em;
+  font-variant-numeric:tabular-nums;
+}
+.stat span{
+  font-size:14px;
+  color:var(--mut);
+}
+
+
+/* =====================================================================
+   6. BANDEJA — filtros y tabla de pedidos
+   ===================================================================== */
+
+/* --- Barra de filtros: chips por canal, selector de estado y buscador --- */
+.filters{
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap;
+  align-items:center;
+  margin-bottom:12px;
+}
+.chip{
+  padding:7px 12px;
+  border-radius:999px;
+  border:1.5px solid var(--line);
+  background:var(--bg);
+  cursor:pointer;
+  font-size:14px;
+  font-weight:600;
+  white-space:nowrap;
+  min-height:36px;
+}
+.chip[aria-pressed=true]{                /* filtro activo */
+  background:var(--ink);
+  color:var(--bg);
+  border-color:var(--ink);
+}
+.filters input,
+.filters select{
+  padding:8px 12px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:16px;
+  min-height:38px;
+}
+.filters input{flex:1 1 220px}           /* el buscador ocupa el espacio sobrante */
+
+/* --- Contenedor de la tabla (scroll horizontal si no cabe) --- */
+.scroll{
+  overflow-x:auto;
+  border:1px solid var(--line);
+  border-radius:12px;
+}
+table{
+  width:100%;
+  border-collapse:collapse;
+  font-size:14px;
+}
+th{
+  text-align:left;
+  font-weight:600;
+  color:var(--mut);
+  padding:10px 12px;
+  border-bottom:1px solid var(--line);
+  background:var(--panel);
+  white-space:nowrap;
+}
+td{
+  padding:11px 12px;
+  border-bottom:1px solid var(--line);
+  vertical-align:top;
+}
+tbody tr{cursor:pointer}                 /* cada fila abre el detalle del pedido */
+tbody tr:hover{background:var(--panel)}
+tbody tr:last-child td{border-bottom:0}
+
+/* --- Celdas y etiquetas especiales de la tabla --- */
+.id{                                     /* número de pedido */
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.num{                                    /* columnas numéricas alineadas a la derecha */
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+  text-align:right;
+}
+.ch{                                     /* canal: punto de color + nombre */
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-weight:600;
+  white-space:nowrap;
+}
+.ch i{
+  width:8px;
+  height:8px;
+  border-radius:50%;
+}
+.st{                                     /* píldora de estado (el color se pone desde JS) */
+  display:inline-block;
+  padding:3px 9px;
+  border-radius:999px;
+  font-size:13px;
+  font-weight:600;
+  white-space:nowrap;
+  border:1px solid currentColor;
+}
+.flag{                                   /* alerta roja: "Duplicado de #..." */
+  display:inline-block;
+  margin:2px 4px 0 0;
+  padding:1px 7px;
+  border-radius:4px;
+  font-size:12px;
+  font-weight:700;
+  color:#fff;
+  background:var(--red);
+  white-space:nowrap;
+}
+.flag.t{                                 /* variante ámbar: "Tardío · adenda" */
+  background:var(--amber);
+  color:#1c1a05;
+}
+.prod{color:var(--mut)}                  /* lista de productos */
+.empty{                                  /* mensaje "sin resultados" */
+  padding:40px;
+  text-align:center;
+  color:var(--mut);
+}
+
+
+/* =====================================================================
+   7. PANEL LATERAL (drawer) — detalle de un pedido
+   ===================================================================== */
+
+/* Fondo oscuro que cubre la página detrás del panel */
+.scrim{
+  position:fixed;
+  inset:0;
+  background:rgba(10,14,8,.45);
+  z-index:10;
+}
+/* Panel que se desliza desde la derecha */
+aside.dr{
+  position:fixed;
+  top:0;
+  right:0;
+  bottom:0;
+  width:min(560px,100%);
+  background:var(--bg);
+  z-index:11;
+  overflow-y:auto;
+  padding:24px max(24px,env(safe-area-inset-right,0px)) 32px 24px;
+  box-shadow:-2px 0 0 var(--line);
+}
+.dr h2{
+  margin:0;
+  font-size:28px;
+  letter-spacing:-.02em;
+}
+.dr .x{                                  /* botón de cerrar (×) */
+  float:right;
+  border:0;
+  background:var(--panel);
+  border-radius:8px;
+  width:40px;
+  height:40px;
+  cursor:pointer;
+  font-size:20px;
+}
+.dr h3{
+  font-size:15px;
+  margin:22px 0 8px;
+}
+.raw{                                    /* mensaje original del cliente (borde = color del canal) */
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-left:4px solid var(--c);
+  border-radius:8px;
+  padding:12px 14px;
+  white-space:pre-wrap;
+  font-size:14px;
+  overflow-wrap:anywhere;
+}
+.kv{                                     /* lista clave–valor: Estado, Ruta, Entrega */
+  display:grid;
+  grid-template-columns:max-content 1fr;
+  gap:6px 16px;
+  font-size:14px;
+  margin-top:12px;
+}
+.kv dt{color:var(--mut)}
+.kv dd{
+  margin:0;
+  font-weight:600;
+}
+.hist{                                   /* historial del pedido */
+  list-style:none;
+  padding:0;
+  margin:0;
+  font-size:14px;
+}
+.hist li{
+  padding:8px 0;
+  border-bottom:1px solid var(--line);
+  display:grid;
+  grid-template-columns:max-content 1fr;
+  gap:12px;
+}
+.hist time{
+  color:var(--mut);
+  font-variant-numeric:tabular-nums;
+}
+
+
+/* =====================================================================
+   8. PANTALLAS PENDIENTES ("Próximo paso del demo" / "Sin acceso")
+   ===================================================================== */
+.soon{
+  border:1.5px dashed var(--line);
+  border-radius:14px;
+  padding:48px 24px;
+  text-align:center;
+  color:var(--mut);
+}
+.soon b{
+  display:block;
+  color:var(--ink);
+  font-size:20px;
+  margin-bottom:6px;
+}
+
+
+/* =====================================================================
+   9. RESPONSIVO
+   ===================================================================== */
+
+/* Tablet / móvil: el login pasa a una sola columna */
+@media(max-width:760px){
+  #login{grid-template-columns:1fr}
+  .lg-art{
+    min-height:300px;
+    padding-block:28px;
+  }
+  .lg-art svg{width:300px}
+}
+
+/* Móvil: la tabla se convierte en tarjetas apiladas */
+@media(max-width:640px){
+  .cut .bar{display:none}
+  .stack thead{display:none}             /* se ocultan los encabezados */
+  .stack tr{
+    display:grid;
+    grid-template-columns:1fr auto;
+    padding:12px;
+    gap:2px 12px;
+    border-bottom:1px solid var(--line);
+  }
+  .stack td{
+    border:0;
+    padding:2px 0;
+  }
+  .stack td.wide{grid-column:1/-1}       /* celda de ancho completo */
+  .stack td.r{text-align:right}
+}
+
+
+/* =====================================================================
+   10. NAVEGACIÓN POR DÍA (bandeja) — hoy / mañana / pasado mañana
+   ===================================================================== */
+.daynav{
+  display:flex;
+  gap:6px;
+  flex-wrap:wrap;
+}
+
+
+/* =====================================================================
+   11. FORMULARIO INGRESAR / EDITAR PEDIDO (CU-04)
+   Dos columnas: formulario + panel de validación en vivo.
+   ===================================================================== */
+.formwrap{
+  display:grid;
+  grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);
+  gap:24px;
+  align-items:start;
+}
+.orderform h3{
+  font-size:15px;
+  margin:20px 0 8px;
+}
+.orderform h3:first-child{margin-top:0}
+.row2{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+}
+.orderform label.f input,
+.orderform label.f select{
+  padding:10px 12px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:16px;
+}
+.orderform label.f select:disabled{
+  opacity:.6;
+  cursor:not-allowed;
+}
+
+/* Filas de producto: producto, grado/calibre, cantidad y quitar */
+.itemrow{
+  display:grid;
+  grid-template-columns:1.4fr 1.3fr 1fr auto;
+  gap:8px;
+  margin-bottom:8px;
+  align-items:center;
+}
+/* fila de encabezado con las etiquetas de columna */
+.itemhead{
+  margin-bottom:4px;
+  font-size:12px;
+  font-weight:600;
+  color:var(--mut);
+  text-transform:uppercase;
+  letter-spacing:.03em;
+}
+.itemrow select,
+.itemrow input{
+  padding:9px 10px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:15px;
+  min-width:0;
+}
+/* texto "sin grado" para productos que no llevan (barraganete) */
+.nograde{
+  color:var(--mut);
+  font-size:14px;
+  font-style:italic;
+  align-self:center;
+}
+/* cantidad + unidad (caja / bandeja) */
+.itNwrap{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-width:0;
+}
+.itNwrap .itN{flex:1;min-width:0}
+.itU{
+  font-size:13px;
+  color:var(--mut);
+  white-space:nowrap;
+}
+.itemrow .itDel{
+  width:38px;
+  height:38px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  cursor:pointer;
+  font-size:18px;
+  color:var(--red);
+}
+.itemrow .itDel:disabled{
+  opacity:.4;
+  cursor:not-allowed;
+  color:var(--mut);
+}
+#ofAdd{margin-top:2px}
+
+.formbtns{
+  display:flex;
+  gap:10px;
+  align-items:center;
+  margin-top:24px;
+  flex-wrap:wrap;
+}
+
+/* Panel lateral de validación en vivo */
+.valid{
+  position:sticky;
+  top:80px;
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:16px 18px;
+}
+.valid h3{
+  font-size:14px;
+  margin:16px 0 8px;
+}
+.valid h3:first-child{margin-top:0}
+.vlist{
+  margin:0;
+  padding-left:18px;
+  font-size:14px;
+  color:var(--red);
+}
+.vlist li{margin:2px 0}
+
+
+/* =====================================================================
+   12. MODAL de confirmación (guardar / descartar)
+   ===================================================================== */
+#modal{
+  display:grid;
+  place-items:center;
+  padding:20px;
+}
+.dialog{
+  background:var(--bg);
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:24px;
+  width:min(520px,100%);
+  max-height:90vh;
+  overflow:auto;
+  box-shadow:0 10px 40px rgba(10,14,8,.3);
+}
+.dialog h2{
+  margin:0 0 12px;
+  font-size:22px;
+  letter-spacing:-.01em;
+}
+.difftbl{
+  width:100%;
+  border-collapse:collapse;
+  font-size:14px;
+  margin:4px 0 8px;
+}
+.difftbl th,
+.difftbl td{
+  text-align:left;
+  padding:7px 8px;
+  border-bottom:1px solid var(--line);
+  vertical-align:top;
+}
+.difftbl th{color:var(--mut);font-weight:600}
+.difftbl td.mut{color:var(--mut)}
+
+
+/* =====================================================================
+   13. AVISO (toast) + BARRA DE HORA SIMULADA (modo demo)
+   ===================================================================== */
+.toast{
+  position:fixed;
+  left:50%;
+  bottom:76px;
+  transform:translateX(-50%);
+  background:var(--ink);
+  color:var(--bg);
+  padding:12px 18px;
+  border-radius:10px;
+  font-weight:700;
+  z-index:30;
+  box-shadow:0 6px 24px rgba(10,14,8,.35);
+}
+.democlock{
+  position:fixed;
+  left:0;
+  right:0;
+  bottom:0;
+  z-index:20;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+  padding:8px max(4vw,16px);
+  background:var(--panel);
+  border-top:1px solid var(--line);
+  font-size:13px;
+  font-weight:600;
+}
+.democlock input[type=time]{
+  padding:5px 8px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:14px;
+}
+/* deja aire al final para que la barra de hora no tape el contenido */
+main{padding-bottom:64px}
+
+@media(max-width:760px){
+  .formwrap{grid-template-columns:1fr}
+  .valid{position:static}
+  .row2{grid-template-columns:1fr}
+  .itemrow{grid-template-columns:1fr 1fr auto;gap:6px}
+  .itemrow .itN{grid-column:1/2}
+}
+
+
+/* =====================================================================
+   14. STOCK DIARIO (CU-05)
+   Tabla de stock por producto con estado en vivo. Pensada para tablet.
+   ===================================================================== */
+.stockpg h3{
+  font-size:15px;
+  margin:28px 0 8px;
+}
+.stockpg td{vertical-align:middle}
+.skN{                                    /* input de stock: entero >= 0 */
+  width:7em;
+  padding:9px 10px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:16px;                        /* 16px evita el zoom automático en iOS */
+  min-height:44px;                       /* tamaño mínimo táctil */
+}
+.skN[aria-invalid=true]{border-color:var(--red)}  /* valor inválido */
+.skalert{                                /* alerta de faltantes (texto largo) */
+  white-space:normal;
+  margin-top:12px;
+}
+.skalert a{color:inherit}
+
+
+/* =====================================================================
+   15. CONFIRMAR PEDIDOS (CU-06 · CU-07 · CU-08 · CU-13)
+   Lista por ruta a la izquierda + detalle a la derecha. Pensada para tablet.
+   ===================================================================== */
+.cfwrap{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);
+  gap:24px;
+  align-items:start;
+  margin-top:8px;
+}
+.cfpg h3{
+  font-size:15px;
+  margin:20px 0 8px;
+}
+.cflist h3:first-child{margin-top:0}
+.cfpg .chip{min-height:44px}             /* tamaño táctil en tablet */
+.cfpg td{vertical-align:middle}
+.cfit{                                   /* pedido de la lista */
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  width:100%;
+  min-height:52px;
+  margin-bottom:6px;
+  padding:10px 12px;
+  text-align:left;
+  border:1.5px solid var(--line);
+  border-radius:10px;
+  background:var(--bg);
+  cursor:pointer;
+}
+.cfit:hover{border-color:var(--leaf)}
+.cfit[aria-current=true]{                /* pedido abierto en el detalle */
+  border-color:var(--ink);
+  background:var(--panel);
+}
+.cfit small{
+  display:block;
+  color:var(--mut);
+  font-size:13px;
+}
+.cfdet{                                  /* detalle del pedido */
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:16px 18px;
+}
+.cfdet h2{
+  margin:0;
+  font-size:24px;
+  letter-spacing:-.02em;
+}
+.cfN:disabled{opacity:.7}
+
+/* Alertas en bloque (faltante, acuerdo): texto largo que baja de línea */
+.flag.blk{
+  display:block;
+  white-space:normal;
+  margin:12px 0 0;
+  padding:8px 10px;
+  font-size:13px;
+  line-height:1.4;
+}
+.flag.blk a{color:inherit}
+
+/* Cifra de la bandeja que funciona como filtro ("Faltantes derivados") */
+button.stat{
+  font:inherit;
+  color:inherit;
+  cursor:pointer;
+}
+button.stat[aria-pressed=true]{box-shadow:inset 0 -3px 0 var(--red)}
+
+/* Modal sobre el panel lateral (acuerdo desde el drawer) y campos dentro del modal */
+#modal{z-index:12}
+.dialog label.f{margin-top:12px}
+.dialog label.f select{
+  padding:10px 12px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:16px;
+}
+
+@media(max-width:760px){
+  .cfwrap{grid-template-columns:1fr}     /* detalle debajo de la lista */
+}
+
+
+
+/* =====================================================================
+   16. ASIGNAR RUTAS (CU-10 · RF-09 · RN-09)
+   Estilos base de la tarjeta de ruta: título, selector de chofer y textos.
+   La distribución (fila por ruta + mini-tarjetas) está en la sección 17.
+   ===================================================================== */
+.rcard h3{
+  margin:0;
+  font-size:17px;
+  letter-spacing:-.01em;
+}
+.rcard .note,
+.rcard .flag.blk{margin:0}
+.rcard select{                           /* selector de chofer */
+  padding:10px 12px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:16px;                        /* 16px evita el zoom automático en iOS */
+  min-height:44px;
+}
+.rlist small{                            /* cantidad del pedido */
+  display:block;
+  color:var(--mut);
+  font-size:13px;
+}
+
+
+/* =====================================================================
+   17. ASIGNAR RUTAS · DISTRIBUCIÓN EN FILAS
+   Una fila por ruta a todo el ancho: info de la ruta a la izquierda (~280px)
+   y sus pedidos como mini-tarjetas a la derecha. En ≤760px, una columna.
+   ===================================================================== */
+.rgrid{                                  /* filas apiladas: Ruta 1, Ruta 2, … */
+  display:grid;
+  gap:12px;
+}
+.rcard{                                  /* una fila por ruta */
+  display:grid;
+  grid-template-columns:280px minmax(0,1fr);
+  gap:16px 24px;
+  align-items:start;
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:16px 18px;
+}
+.rcard>*{min-width:0}                    /* evita scroll horizontal */
+.rinfo{                                  /* izquierda: título, chofer y totales */
+  display:grid;
+  gap:10px;
+  align-content:start;
+}
+.rlist{                                  /* derecha: pedidos uno al lado del otro */
+  list-style:none;
+  margin:0;
+  padding:0;
+  font-size:14px;
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));
+  gap:10px;
+}
+.rlist li{                               /* mini-tarjeta de pedido */
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  min-width:0;
+  padding:10px 12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--panel);
+}
+.rtx{overflow-wrap:anywhere}             /* "#id · cliente" + cantidad */
+.rpie{                                   /* estado y "Mover" en los extremos */
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  margin-top:auto;
+}
+.rpend .rtx,
+.rpend .st{opacity:.6}                   /* aún no confirmado: la hoja de ruta no lo tomará (RF-09) */
+
+@media(max-width:760px){
+  .rcard{grid-template-columns:1fr}      /* info de la ruta arriba, pedidos abajo */
+}
+
+
+
+/* =====================================================================
+   18. HOJA DE RUTA (CU-11 · CU-12 · CU-14)
+   Lista de rutas (izq.) + hoja tipo documento (centro) + cambios y versiones (der.).
+   En ≤1100px el lateral baja; en ≤760px una columna. Incluye @media print.
+   ===================================================================== */
+.hjpg h3{
+  font-size:15px;
+  margin:20px 0 8px;
+}
+.hjbar{                                  /* estado de la versión base + acciones */
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+  padding:10px 14px;
+  margin-bottom:12px;
+  border-radius:10px;
+  background:var(--panel);
+  border:1px solid var(--line);
+  font-weight:600;
+}
+.hjbar>span:first-child{flex:1 1 220px}
+.hjbar .chip{min-height:44px}
+.hjpend{margin:0 0 12px}                 /* pedidos que no entran en la base */
+.hjwrap{
+  display:grid;
+  grid-template-columns:240px minmax(0,1fr) 300px;
+  gap:20px;
+  align-items:start;
+}
+.hjwrap>*{min-width:0}                   /* evita scroll horizontal */
+.hjru{                                   /* ruta de la lista */
+  display:block;
+  width:100%;
+  min-height:52px;
+  margin-bottom:6px;
+  padding:10px 12px;
+  text-align:left;
+  border:1.5px solid var(--line);
+  border-radius:10px;
+  background:var(--bg);
+  cursor:pointer;
+}
+.hjru:hover{border-color:var(--leaf)}
+.hjru[aria-current=true]{
+  border-color:var(--ink);
+  background:var(--panel);
+}
+.hjru small{
+  display:block;
+  color:var(--mut);
+  font-size:13px;
+}
+.hjru.sin{border-color:var(--red)}       /* ruta sin chofer */
+.hjru.sin small{color:var(--red)}
+.hjdoc{                                  /* hoja con aspecto de documento */
+  border:1px solid var(--line);
+  border-radius:4px;
+  padding:24px;
+  background:var(--bg);
+  box-shadow:0 3px 0 var(--line);
+}
+.hjdhead{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-start;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-bottom:12px;
+  padding-bottom:12px;
+  border-bottom:2px solid var(--ink);
+}
+.hjdhead h2{
+  margin:2px 0 4px;
+  font-size:24px;
+  letter-spacing:-.02em;
+}
+.hjdhead p{margin:0}
+.hjdoc td{vertical-align:middle}
+.hjad{                                   /* una adenda dentro de la hoja */
+  border-top:1px solid var(--line);
+  padding:10px 0;
+}
+.hjad ul{
+  margin:6px 0 0;
+  padding-left:18px;
+  font-size:14px;
+}
+.hjad li{margin:4px 0}
+.hjside{                                 /* cambios después del corte + versiones */
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:16px 18px;
+  background:var(--panel);
+}
+.hjside h3:first-child{margin-top:0}
+.hjside .btn{
+  width:100%;
+  margin-top:10px;
+}
+
+/* Barra demo: selector de día simulado */
+.democlock select{
+  padding:5px 8px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font-size:14px;
+}
+
+@media(max-width:1100px){
+  .hjwrap{grid-template-columns:240px minmax(0,1fr)}
+  .hjside{grid-column:1/-1}              /* el lateral baja bajo la hoja */
+}
+@media(max-width:760px){
+  .hjwrap{grid-template-columns:1fr}
+  .hjdoc{padding:16px}
+}
+
+/* Imprimir / PDF: solo la hoja de la ruta seleccionada (base + adendas), en blanco y negro */
+@media print{
+  :root{
+    color-scheme:light;
+    --bg:#fff;--ink:#000;--mut:#444;--line:#999;--panel:#fff;
+    --leaf:#000;--red:#000;--blue:#000;--wa:#000;--amber:#000;
+  }
+  header.top,#democlock,#toast,#modal,#scrim,#drawer,
+  .hjpg>.head,#hjDays,.hjbar,.hjpend,.hjlist,.hjside,.hjdoc button{display:none!important}
+  main{padding:0!important}
+  .hjwrap{display:block}
+  .hjdoc{
+    border:0;
+    box-shadow:none;
+    padding:0;
+  }
+  .scroll{overflow:visible}
+  .stack thead{display:table-header-group!important}
+}
+
+
+
+/* =====================================================================
+   19. FALTANTE: MENSAJES ENTRE JEFE DE PATIO Y ASISTENTE
+   Campo de texto largo (derivar / responder) y marca de campo obligatorio.
+   ===================================================================== */
+label.f textarea{
+  padding:10px 12px;
+  border:1.5px solid var(--line);
+  border-radius:8px;
+  background:var(--bg);
+  font:inherit;
+  font-size:16px;                        /* 16px evita el zoom automático en iOS */
+  line-height:1.4;
+  min-height:84px;
+  resize:vertical;
+}
+.req{color:var(--red)}                   /* asterisco de campo obligatorio */
+.cfq{                                    /* un producto sin stock por fila: "¿llega fruta?" */
+  list-style:none;
+  margin:8px 0 0;
+  padding:0;
+  font-size:14px;
+}
+.cfq li{
+  padding:8px 0;
+  border-top:1px solid var(--line);
+}
+.cfq .formbtns{margin-top:8px}
+
+</style>
+
+</head>
+
+
+<body>
+
+<!-- =====================================================================
+     PANTALLA DE LOGIN
+     Visible al inicio. Se oculta al entrar y se muestra de nuevo al salir.
+     ===================================================================== -->
+<section id="login">
+
+  <!-- Columna izquierda: marca, mensaje y dibujo decorativo -->
+  <div class="lg-art">
+    <div class="logo"><i>B</i>BananOS</div>
+
+    <div>
+      <h1>Todos los pedidos de Dusal Unificados</h1>
+      <p>Portal, correo y WhatsApp llegan a una bandeja única. El jefe de patio confirma desde la tablet y la hoja de ruta sale lista para las 7:00.</p>
+    </div>
+  </div>
+
+  <!-- Columna derecha: formulario de ingreso -->
+  <form class="lg-form" id="lgForm">
+    <h2>Ingresar</h2>
+
+    <!-- Tarjetas de rol: las rellena el JS (drawRoles) -->
+    <div id="roles" class="roles"></div>
+
+    <!-- Usuario y contraseña se escriben a mano; deben corresponder al rol elegido -->
+    <label class="f">Usuario<input id="lgUser" type="text" value="" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label class="f">Contraseña<input id="lgPass" type="password" autocomplete="new-password"></label>
+
+    <button class="btn" type="submit">Entrar</button>
+    <!-- Mensaje de error del login (lo escribe el JS) -->
+    <p class="note err" id="lgMsg" role="alert"></p>
+  </form>
+
+</section>
+
+
+<!-- =====================================================================
+     APP PRINCIPAL
+     Oculta hasta iniciar sesión.
+     ===================================================================== -->
+<section id="app" hidden>
+
+  <!-- Barra superior: logo, pestañas (las dibuja el JS según el rol) y usuario -->
+  <header class="top pad">
+    <div class="logo"><i>B</i>BananOS</div>
+    <nav class="tabs" id="tabs"></nav>
+    <div class="who">
+      <span id="whoName"></span>
+      <button id="logout" type="button">Salir</button>
+    </div>
+  </header>
+
+  <!-- Contenido de la pantalla activa (bandeja, stock, rutas, etc.) -->
+  <main class="pad" id="view"></main>
+
+</section>
+
+
+<!-- =====================================================================
+     PANEL LATERAL DE DETALLE DE PEDIDO
+     scrim = fondo oscuro; drawer = panel. Ambos se muestran al abrir un pedido.
+     ===================================================================== -->
+<div class="scrim" id="scrim" hidden></div>
+<aside class="dr" id="drawer" hidden aria-modal="true" role="dialog"></aside>
+
+
+<!-- =====================================================================
+     LÓGICA: datos de ejemplo (data.js) y comportamiento de la interfaz (app.js)
+     ===================================================================== -->
+<script>
+"use strict";
+(() => {
+  // src/api/clock.js
+  var DEMO_HOY = "2026-11-30";
+  var DEMO_MANANA = "2026-12-01";
+  var DEMO_PASADO = "2026-12-02";
+  var CORTE_MIN = 16 * 60 + 30;
+  var clock = {
+    fecha: DEMO_HOY,
+    min: 15 * 60 + 56
+  };
+  function getToday() {
+    return clock.fecha;
+  }
+  function getNowMinutes() {
+    return clock.min;
+  }
+  function getNow() {
+    const h = String(Math.floor(clock.min / 60)).padStart(2, "0");
+    const m = String(clock.min % 60).padStart(2, "0");
+    return `${h}:${m}`;
+  }
+  function pastCutoff() {
+    return clock.min > CORTE_MIN;
+  }
+  function setNow(hhmm) {
+    const [h, m] = String(hhmm).split(":").map(Number);
+    if (!Number.isNaN(h) && !Number.isNaN(m)) clock.min = h * 60 + m;
+  }
+  function tomorrow(fromISO = getToday()) {
+    const seq = [DEMO_HOY, DEMO_MANANA, DEMO_PASADO];
+    const i = seq.indexOf(fromISO);
+    return i >= 0 && i < seq.length - 1 ? seq[i + 1] : DEMO_MANANA;
+  }
+  function setToday(iso) {
+    if ([DEMO_HOY, DEMO_MANANA, DEMO_PASADO].includes(iso)) clock.fecha = iso;
+  }
+  function yesterday(fromISO = getToday()) {
+    const seq = [DEMO_HOY, DEMO_MANANA, DEMO_PASADO];
+    const i = seq.indexOf(fromISO);
+    return i > 0 ? seq[i - 1] : null;
+  }
+
+  // js/data.js
+  var ROLES = { asis: { name: "Asistente comercial", user: "gRojas", pass: "Rojas.2026", person: "Gabriel Rojas", desc: "Revisa importados, ingresa pedidos, asigna rutas y adendas", ic: "📋" }, patio: { name: "Jefe de patio", user: "mTorres", pass: "Torres.2026", person: "Marcelo Torres", desc: "Stock diario, confirma pedidos en tablet y registra despacho", ic: "🚚" } };
+  ROLES.asis.ic = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM8 11h8M8 15h6"/></svg>';
+  ROLES.patio.ic = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7h11v9H2zM13 10h4l4 3v3h-8z"/><circle cx="6" cy="17.5" r="2"/><circle cx="17" cy="17.5" r="2"/></svg>';
+  var SCREENS = [
+    { id: "bandeja", label: "Bandeja", roles: ["asis", "patio"], ready: true },
+    { id: "nuevo", label: "Ingresar pedido", roles: ["asis"], cu: "CU-04", ready: true },
+    { id: "stock", label: "Stock diario", roles: ["patio"], cu: "CU-05", ready: true },
+    { id: "confirmar", label: "Confirmar", roles: ["patio"], cu: "CU-06, CU-08, CU-13", ready: true },
+    { id: "rutas", label: "Asignar rutas", roles: ["asis"], cu: "CU-10", ready: true },
+    { id: "hoja", label: "Hoja de ruta", roles: ["asis", "patio"], cu: "CU-11, CU-12, CU-14", ready: true }
+  ];
+  var GENERADOR_BASE = "patio";
+  var EMISOR_ADENDA = "asis";
+  var DESPACHADOR = "patio";
+  var CH = { portal: { n: "Portal", c: "var(--blue)" }, correo: { n: "Correo", c: "var(--amber)" }, wa: { n: "WhatsApp", c: "var(--wa)" }, manual: { n: "Manual", c: "var(--mut)" }, tel: { n: "Teléfono", c: "var(--mut)" } };
+  var ST = { Recibido: "var(--blue)", "Con faltante": "var(--red)", Modificado: "var(--amber)", Confirmado: "var(--leaf)", Despachado: "var(--mut)", Anulado: "var(--ink)" };
+  var GRADOS_PLAT = [["2", "Grado 2"], ["3", "Grado 3"], ["4", "Grado 4"], ["5", "Grado 5"]];
+  var FAM = {
+    pex: { n: "Plátano extra", campo: "Grado", grados: GRADOS_PLAT, kg: 19 },
+    pgr: { n: "Plátano granel", campo: "Grado", grados: GRADOS_PLAT, kg: 22 },
+    ded: { n: "Dedos", campo: "Grado", grados: GRADOS_PLAT, kg: 22 },
+    pina: { n: "Piña", campo: "Calibre", grados: [["6", "Calibre 6"], ["7", "Calibre 7"], ["8", "Calibre 8"], ["10", "Calibre 10"], ["12", "Calibre 12"], ["14", "Calibre 14"], ["16", "Calibre 16"]], kg: 0 },
+    barr: { n: "Barraganete", campo: "", grados: [], kg: 21 }
+  };
+  function unidad(fam, grado, n) {
+    const plural = n !== 1;
+    if (fam === "pina" && ["6", "7", "8"].includes(String(grado))) return plural ? "bandejas" : "bandeja";
+    return plural ? "cajas" : "caja";
+  }
+  function prod(fam, grado) {
+    const f = FAM[fam];
+    if (!f) return `${fam} ${grado}`;
+    if (!f.grados.length) return f.n;
+    if (fam === "pina") return `${f.n} calibre ${grado}`;
+    return `${f.n} grado ${grado}`;
+  }
+  function medida(fam, grado, n) {
+    const f = FAM[fam];
+    if (!f || n === "") return { valor: 0, txt: "—" };
+    if (fam === "pina") {
+      const u = n * parseInt(grado, 10);
+      return { valor: u, txt: u.toLocaleString("es-CL") + " u" };
+    }
+    const k = n * f.kg;
+    return { valor: k, txt: k.toLocaleString("es-CL") + " kg" };
+  }
+  var CLI = [
+    { id: "c01", n: "SuperAhorro Maipú (local 14)", ru: "Ruta 3" },
+    { id: "c02", n: "SuperAhorro Puente Alto (local 22)", ru: "Ruta 5" },
+    { id: "c03", n: "CD Mercamax Quilicura", ru: "Ruta 1" },
+    { id: "c04", n: "CD Mercamax Lo Aguirre", ru: "Ruta 2" },
+    { id: "c05", n: "Frutería Don Luis (La Vega, puesto 23)", ru: "Ruta 7" },
+    { id: "c06", n: "Comercial Las Palmas (Lo Valledor)", ru: "Ruta 8" },
+    { id: "c07", n: "Supermercado El Trébol (Ñuñoa)", ru: "Ruta 4" },
+    { id: "c08", n: "Supermercado El Trébol (La Florida)", ru: "Ruta 5" },
+    { id: "c09", n: "Frutas Hnos. Rojas (La Vega)", ru: "Ruta 7" },
+    { id: "c10", n: "Minimarket La Esquina (Macul)", ru: "Ruta 6" },
+    // clientes que envían por correo
+    { id: "c11", n: "Casino Alimentos Norte (Quilicura)", ru: "Ruta 1" },
+    { id: "c12", n: "Hotel Plaza Pudahuel (cocina)", ru: "Ruta 2" },
+    { id: "c13", n: "Verdulería El Huerto (Maipú)", ru: "Ruta 3" },
+    { id: "c14", n: "Almacén Doña Rosa (Recoleta)", ru: "Ruta 7" },
+    { id: "c15", n: "Distribuidora Frutícola Sur (Lo Valledor)", ru: "Ruta 8" }
+  ];
+  function rutaDe(nombre) {
+    const c = CLI.find((x) => x.n === nombre);
+    return c ? c.ru : "";
+  }
+  var RUTAS = [
+    { id: "Ruta 1", zona: "Quilicura" },
+    { id: "Ruta 2", zona: "Lo Aguirre · Pudahuel" },
+    { id: "Ruta 3", zona: "Maipú" },
+    { id: "Ruta 4", zona: "Ñuñoa" },
+    { id: "Ruta 5", zona: "Puente Alto · La Florida" },
+    { id: "Ruta 6", zona: "Macul" },
+    { id: "Ruta 7", zona: "La Vega · Recoleta" },
+    { id: "Ruta 8", zona: "Lo Valledor · Pedro Aguirre Cerda" }
+  ];
+  var CHOFERES = [
+    { id: "ch01", nombre: "Juan Carrasco", tipo: "propio", patente: "KXJT-21" },
+    { id: "ch02", nombre: "Luis Contreras", tipo: "propio", patente: "LBRP-48" },
+    { id: "ch03", nombre: "Pedro Soto", tipo: "propio", patente: "HYZK-73" },
+    { id: "ch04", nombre: "Rodrigo Fuentes", tipo: "propio", patente: "JGWS-15" },
+    { id: "ch05", nombre: "Cristián Araya", tipo: "propio", patente: "KPLD-62" },
+    { id: "ch06", nombre: "Manuel Espinoza", tipo: "propio", patente: "GTRV-90" },
+    { id: "ch07", nombre: "Francisco Reyes", tipo: "propio", patente: "LCSH-34" },
+    { id: "ch08", nombre: "Héctor Pizarro", tipo: "externo", patente: "FXBN-27" },
+    { id: "ch09", nombre: "Sergio Tapia", tipo: "externo", patente: "JRKM-81" },
+    { id: "ch10", nombre: "Patricio Díaz", tipo: "externo", patente: "HDWT-56" },
+    { id: "ch11", nombre: "Andrés Vergara", tipo: "externo", patente: "KZPF-09" },
+    { id: "ch12", nombre: "Mauricio Lagos", tipo: "externo", patente: "GLVR-43" },
+    { id: "ch13", nombre: "Ricardo Salinas", tipo: "externo", patente: "LJTX-68" }
+  ];
+  var O = [
+    { id: 1041, cli: "SuperAhorro Maipú (local 14)", ch: "portal", oc: "3918405726", hr: "09:12", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 3", it: [["pex", "3", 60], ["pina", "6", 12]], raw: "Archivo: pedidos_superahorro_0112.xlsx (formato B)\nN° OC: 3918405726\nFila 7 · LOCAL 14 · COD 10021 PLATANO EXTRA G3 · 60 CJ\nFila 8 · LOCAL 14 · COD 20410 PIÑA CALIBRE 6 · 12 BJ" },
+    { id: 1042, cli: "SuperAhorro Puente Alto (local 22)", ch: "portal", oc: "5027713948", hr: "09:12", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 5", it: [["pex", "3", 45], ["pgr", "4", 20]], raw: "Archivo: pedidos_superahorro_0112.xlsx (formato B)\nN° OC: 5027713948\nFila 9 · LOCAL 22 · COD 10021 PLATANO EXTRA G3 · 45 CJ\nFila 10 · LOCAL 22 · COD 10022 PLATANO GRANEL G4 · 20 CJ" },
+    { id: 1043, cli: "CD Mercamax Quilicura", ch: "portal", oc: "8641029375", hr: "10:05", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 1", it: [["pex", "3", 240]], raw: "Archivo: OC_8641029375.csv (formato D)\nN° OC: 8641029375\nsku;descripcion;cajas\n7801;PLATANO EXTRA G3;240" },
+    { id: 1044, cli: "Frutería Don Luis (La Vega, puesto 23)", ch: "wa", hr: "11:40", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 7", it: [["pgr", "4", 30], ["barr", "", 15]], raw: '+56 9 5555 0123 · 11:40\n"Buenas, para mañana 30 cajas de granel y 15 de barraganete porfa 🙏"' },
+    { id: 1045, cli: "Comercial Las Palmas (Lo Valledor)", ch: "wa", hr: "12:18", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 8", it: [["pina", "8", 40]], raw: '+56 9 5555 0456 · 12:18\n"Hola, 40 bandejas de piña calibre 8 para mañana"\n(foto adjunta: nota escrita a mano)' },
+    { id: 1046, cli: "Supermercado El Trébol (Ñuñoa)", ch: "correo", hr: "13:02", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 4", it: [["pex", "2", 25], ["pina", "7", 8]], raw: "De: compras@eltrebol.example\nAsunto: Pedido semana 49 – Ñuñoa\n\nEstimados, adjunto pedido para el martes:\n- Plátano extra grado 2: 25 cajas\n- Piña calibre 7: 8 bandejas\nSaludos, Paula R." },
+    { id: 1047, cli: "CD Mercamax Lo Aguirre", ch: "correo", hr: "13:45", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 2", it: [["pex", "3", 180], ["pina", "10", 60]], raw: "De: abastecimiento@mercamax.example\nAsunto: OC 44902\nAdjunto: OC_44902.pdf (leído con pdfplumber)\n\nPLATANO EXTRA G3 180 CJ · PIÑA CALIBRE 10 60 CJ" },
+    { id: 1048, cli: "SuperAhorro Maipú (local 14)", ch: "portal", oc: "7385021946", hr: "14:10", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 3", it: [["pex", "2", 60]], raw: "Archivo: pedidos_superahorro_0112_v2.xlsx (formato B)\nN° OC: 7385021946\nFila 7 · LOCAL 14 · COD 10020 PLATANO EXTRA G2 · 60 CJ" },
+    { id: 1049, cli: "Frutas Hnos. Rojas (La Vega)", ch: "manual", hr: "14:35", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 7", it: [["pgr", "4", 20]], raw: "Ingresado por Carla Valdés\nNota: pedido de palabra por teléfono." },
+    { id: 1050, cli: "Minimarket La Esquina (Macul)", ch: "wa", hr: "15:20", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 6", it: [["ded", "2", 10], ["barr", "", 5]], raw: '+56 9 5555 0789 · 15:20\n"10 de dedos grado 2 y 5 barraganete, gracias"' },
+    { id: 1051, cli: "Supermercado El Trébol (La Florida)", ch: "portal", oc: "6152987430", hr: "15:48", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 5", it: [["pina", "12", 35]], raw: "Archivo: trebol_lf_0112.xls (formato A)\nN° OC: 6152987430\nPIÑA CALIBRE 12 · 35 CJ" },
+    { id: 1052, cli: "Comercial Las Palmas (Lo Valledor)", ch: "wa", hr: "16:12", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 8", it: [["pgr", "4", 25]], raw: '+56 9 5555 0456 · 16:12\n"Se me olvidó, súmame 25 de granel porfa"' },
+    { id: 1053, cli: "CD Mercamax Quilicura", ch: "portal", oc: "2790364815", hr: "16:20", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 1", it: [["pina", "14", 40]], raw: "Archivo: OC_2790364815.csv (formato D) · adicional a OC 8641029375\nN° OC: 2790364815\nsku;descripcion;cajas\n7820;PIÑA CALIBRE 14;40" },
+    // --- entrega HOY (lunes 30-11) ---
+    { id: 1035, cli: "SuperAhorro Puente Alto (local 22)", ch: "portal", oc: "4483017269", hr: "ayer", fecha: DEMO_HOY, st: "Recibido", ru: "Ruta 5", it: [["pex", "3", 50]], raw: "Archivo: pedidos_superahorro_3011.xlsx (formato B)\nN° OC: 4483017269" },
+    { id: 1036, cli: "Frutería Don Luis (La Vega, puesto 23)", ch: "wa", hr: "08:05", fecha: DEMO_HOY, st: "Recibido", ru: "Ruta 7", it: [["pgr", "4", 18]], raw: '+56 9 5555 0123 · 08:05\n"Para hoy 18 de granel, gracias"' },
+    { id: 1037, cli: "Minimarket La Esquina (Macul)", ch: "manual", hr: "09:10", fecha: DEMO_HOY, st: "Recibido", ru: "Ruta 6", it: [["pina", "8", 12]], raw: "Ingresado por Carla Valdés\nNota: pedido de palabra por teléfono." },
+    // --- entrega PASADO MAÑANA (miércoles 02-12) ---
+    { id: 1054, cli: "CD Mercamax Lo Aguirre", ch: "correo", hr: "11:20", fecha: DEMO_PASADO, st: "Recibido", ru: "Ruta 2", it: [["pex", "3", 120], ["pina", "12", 40]], raw: "De: abastecimiento@mercamax.example\nAsunto: OC 45010 (miércoles)\n\nPLATANO EXTRA G3 120 CJ · PIÑA CALIBRE 12 40 CJ" },
+    { id: 1055, cli: "Supermercado El Trébol (Ñuñoa)", ch: "correo", hr: "12:40", fecha: DEMO_PASADO, st: "Recibido", ru: "Ruta 4", it: [["pgr", "4", 22]], raw: "De: compras@eltrebol.example\nAsunto: Pedido miércoles – Ñuñoa\n\nEstimados, para el miércoles:\n- Plátano granel grado 4: 22 cajas\nSaludos, Paula R." },
+    // --- clientes nuevos por correo (3 adjuntan OC) ---
+    { id: 1056, cli: "Casino Alimentos Norte (Quilicura)", ch: "correo", oc: "9034718256", hr: "10:30", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 1", it: [["pex", "4", 30], ["pina", "10", 10]], raw: "De: compras@alimentosnorte.example\nAsunto: OC 9034718256 – Casino Quilicura\nAdjunto: OC_9034718256.pdf\n\nPLATANO EXTRA G4 30 CJ · PIÑA CALIBRE 10 10 CJ" },
+    { id: 1057, cli: "Hotel Plaza Pudahuel (cocina)", ch: "correo", oc: "1867350942", hr: "11:05", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 2", it: [["pex", "2", 12], ["pina", "12", 6]], raw: "De: economato@hotelplaza.example\nAsunto: Orden de compra N° 1867350942\n\nPara mañana:\n- Plátano extra grado 2: 12 cajas\n- Piña calibre 12: 6 cajas\nAtte., Jefe de cocina" },
+    { id: 1058, cli: "Distribuidora Frutícola Sur (Lo Valledor)", ch: "correo", oc: "5709261384", hr: "12:50", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 8", it: [["pgr", "3", 50], ["barr", "", 20]], raw: "De: pedidos@fruticolasur.example\nAsunto: OC 5709261384\nAdjunto: OC_5709261384.xlsx\n\nPLATANO GRANEL G3 50 CJ · BARRAGANETE 20 CJ" },
+    { id: 1059, cli: "Almacén Doña Rosa (Recoleta)", ch: "correo", hr: "13:30", fecha: DEMO_MANANA, st: "Recibido", ru: "Ruta 7", it: [["ded", "3", 8]], raw: "De: almacen.donarosa@correo.example\nAsunto: pedido\n\nHola, me mandan 8 cajas de dedos grado 3 para mañana. Gracias, Rosa." },
+    { id: 1060, cli: "Verdulería El Huerto (Maipú)", ch: "correo", hr: "10:15", fecha: DEMO_PASADO, st: "Recibido", ru: "Ruta 3", it: [["pgr", "4", 15], ["pina", "6", 6]], raw: "De: elhuerto.maipu@correo.example\nAsunto: Pedido miércoles\n\n15 cajas de plátano granel grado 4 y 6 bandejas de piña calibre 6. Saludos." }
+  ];
+  var HIST = { 1043: [["10:05", "Importado desde portal (formato D)", "Sistema"]], 1045: [["12:18", "Capturado desde WhatsApp", "Sistema"]], 1041: [["09:12", "Importado desde portal (formato B)", "Sistema"]] };
+  var SIM_PORTAL = [
+    { cli: "SuperAhorro Maipú (local 14)", fecha: DEMO_MANANA, fmt: "B", it: [["pex", "3", 40]] },
+    { cli: "CD Mercamax Quilicura", fecha: DEMO_MANANA, fmt: "D", it: [["pina", "16", 20]] },
+    { cli: "Supermercado El Trébol (La Florida)", fecha: DEMO_MANANA, fmt: "A", it: [["pex", "2", 40]] },
+    { cli: "SuperAhorro Puente Alto (local 22)", fecha: DEMO_PASADO, fmt: "B", oc: "5027713948", it: [["pina", "8", 20]] },
+    { cli: "CD Mercamax Quilicura", fecha: DEMO_PASADO, fmt: "D", it: [["pex", "3", 200]] },
+    { cli: "Supermercado El Trébol (La Florida)", fecha: DEMO_PASADO, fmt: "A", it: [["pina", "12", 25], ["ded", "2", 12]] }
+  ];
+  var histDe = (o) => HIST[o.id] || [[o.hr, o.ch === "manual" || o.ch === "tel" ? "Ingresado manualmente" : "Capturado desde " + CH[o.ch].n, "Sistema"]];
+
+  // src/api/stock.js
+  var LS_STOCK = "bn_stock";
+  function claveStock(fam, grado) {
+    return fam === "pina" ? "pina|" + grado : fam;
+  }
+  var partes = (k) => {
+    const [f, g = ""] = String(k).split("|");
+    return [f, g];
+  };
+  function nombreStock(k) {
+    const [f, g] = partes(k);
+    return f === "pina" ? prod(f, g) : FAM[f] ? FAM[f].n : f;
+  }
+  function unidadStock(k, n) {
+    const [f, g] = partes(k);
+    return unidad(f, g, n);
+  }
+  function filasStock() {
+    return Object.entries(FAM).flatMap(([f, v]) => f === "pina" ? v.grados.map(([g]) => claveStock(f, g)) : [claveStock(f, "")]);
+  }
+  function leer() {
+    try {
+      const r = JSON.parse(localStorage.getItem(LS_STOCK) || "{}");
+      return r && typeof r === "object" ? r : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function escribir() {
+    try {
+      localStorage.setItem(LS_STOCK, JSON.stringify(mem));
+    } catch (e) {
+    }
+  }
+  var mem = leer();
+  function getStock(fecha) {
+    const r = mem[fecha];
+    return r ? JSON.parse(JSON.stringify(r)) : null;
+  }
+  function asignado(fecha) {
+    const a = {};
+    O.filter((o) => o.fecha === fecha && o.st !== "Anulado").forEach((o) => o.it.forEach(([f, g, n]) => {
+      const x = a[claveStock(f, g)] || (a[claveStock(f, g)] = { cant: 0, ids: [] });
+      x.cant += n;
+      if (!x.ids.includes(o.id)) x.ids.push(o.id);
+    }));
+    return a;
+  }
+  function arrastre(fecha) {
+    const prev = yesterday(fecha);
+    if (!prev) return {};
+    const ef = stockEfectivo(prev), asg = asignado(prev), r = {};
+    Object.entries(ef).forEach(([k, n]) => {
+      r[k] = Math.max(0, n - (asg[k] ? asg[k].cant : 0));
+    });
+    return r;
+  }
+  function stockEfectivo(fecha) {
+    return { ...arrastre(fecha), ...(mem[fecha] || {}).items || {} };
+  }
+  var txt = (k, n) => n === void 0 || n === "" ? "—" : `${n.toLocaleString("es-CL")} ${unidadStock(k, n)}`;
+  function diffStock(antes = {}, despues = {}) {
+    const cat = filasStock(), ks = cat.concat(Object.keys({ ...antes, ...despues }).filter((k) => !cat.includes(k)));
+    return ks.filter((k) => antes[k] !== despues[k]).map((k) => [k, nombreStock(k), txt(k, antes[k]), txt(k, despues[k])]);
+  }
+  function saveStock(fecha, items, autor) {
+    const prev = mem[fecha] || { items: {}, hist: [] };
+    const limpio = {};
+    Object.entries(items).forEach(([k, n]) => {
+      if (Number.isInteger(n) && n >= 0) limpio[k] = n;
+    });
+    const cambios = diffStock(prev.items, limpio), hr = getNow(), hist = prev.hist.slice();
+    hist.unshift([hr, cambios.length ? cambios.map((c) => `${c[1]}: ${c[2]} → ${c[3]}`).join("; ") : "Guardado sin cambios", autor]);
+    mem[fecha] = { items: limpio, hr, autor, hist };
+    escribir();
+    return getStock(fecha);
+  }
+  function resetStock() {
+    mem = {};
+    try {
+      localStorage.removeItem(LS_STOCK);
+    } catch (e) {
+    }
+  }
+
+  // src/api/confirmar.js
+  function cfDe(o) {
+    return Array.isArray(o.cf) && o.cf.length === o.it.length ? o.cf.slice() : o.it.map((i) => i[2]);
+  }
+  function disponible(fecha, clave, exceptId) {
+    const ef = stockEfectivo(fecha);
+    if (ef[clave] === void 0) return null;
+    const usado = O.filter((o) => o.fecha === fecha && (o.st === "Confirmado" || o.st === "Despachado") && o.id !== exceptId).reduce((a, o) => {
+      const c = cfDe(o);
+      return a + o.it.reduce((b, it, i) => b + (claveStock(it[0], it[1]) === clave ? c[i] : 0), 0);
+    }, 0);
+    return ef[clave] - usado;
+  }
+  function verificar(o, conf = cfDe(o), extra = {}) {
+    const usado = {};
+    const L = o.it.map(([f, g], i) => {
+      const k = claveStock(f, g), d = disponible(o.fecha, k, o.id), n = Number.isInteger(conf[i]) ? conf[i] : 0;
+      if (d === null) return { k, sin: 1 };
+      const rest = d - (extra[k] || 0) - (usado[k] || 0);
+      usado[k] = (usado[k] || 0) + n;
+      return rest >= n ? { k, ok: 1, quedan: rest - n } : { k, falta: n - rest, quedan: Math.max(0, rest) };
+    });
+    return { L, ok: L.every((x) => x.ok), sin: L.some((x) => x.sin), falta: L.some((x) => x.falta) };
+  }
+  function planConfirmarTodo(lista) {
+    const extra = {}, ok = [], no = [];
+    lista.forEach((o) => {
+      if (o.falta === "derivado") {
+        no.push({ o, deriv: 1 });
+        return;
+      }
+      const c = cfDe(o), v = verificar(o, c, extra);
+      if (!v.ok) {
+        no.push({ o, sin: v.sin, falta: v.falta });
+        return;
+      }
+      ok.push(o);
+      o.it.forEach(([f, g], i) => {
+        const k = claveStock(f, g);
+        extra[k] = (extra[k] || 0) + c[i];
+      });
+    });
+    return { ok, no };
+  }
+
+  // src/api/rutas.js
+  var LS_ASIG = "bn_asig";
+  var PC_TXT = "Cambio post-corte · irá en adenda";
+  function leer2() {
+    try {
+      const r = JSON.parse(localStorage.getItem(LS_ASIG) || "{}");
+      return r && typeof r === "object" ? r : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function escribir2() {
+    try {
+      localStorage.setItem(LS_ASIG, JSON.stringify(mem2));
+    } catch (e) {
+    }
+  }
+  var mem2 = leer2();
+  var postCorte = (fecha) => pastCutoff() && fecha === tomorrow(getToday());
+  function getAsig(fecha) {
+    return { ...mem2[fecha] || {} };
+  }
+  function choferDe(fecha, ruta) {
+    const id = (mem2[fecha] || {})[ruta];
+    return CHOFERES.find((c) => c.id === id) || null;
+  }
+  function setChofer(fecha, ruta, choferId) {
+    if (!RUTAS.some((r) => r.id === ruta)) return { ok: false, error: "Ruta no válida." };
+    if (choferId && !CHOFERES.some((c) => c.id === choferId)) return { ok: false, error: "Chofer no válido." };
+    const dia = mem2[fecha] || {}, otra = Object.keys(dia).find((r) => r !== ruta && dia[r] === choferId);
+    if (choferId && otra) {
+      const c = CHOFERES.find((x) => x.id === choferId);
+      return { ok: false, error: `${c.nombre} ya está asignado a ${otra} este día.` };
+    }
+    const antes = dia[ruta] || "";
+    if (choferId) dia[ruta] = choferId;
+    else delete dia[ruta];
+    mem2[fecha] = dia;
+    escribir2();
+    return { ok: true, antes };
+  }
+  function moverPedido(id, rutaNueva, autor, motivo) {
+    const o = O.find((x) => x.id === id), m = String(motivo || "").trim();
+    if (!o) return { ok: false, error: "Pedido no encontrado." };
+    if (o.st === "Despachado" || o.st === "Anulado") return { ok: false, error: "Un pedido despachado o anulado no se mueve." };
+    if (!RUTAS.some((r) => r.id === rutaNueva)) return { ok: false, error: "Ruta no válida." };
+    if (rutaNueva === o.ru) return { ok: false, error: "El pedido ya está en esa ruta." };
+    if (!m) return { ok: false, error: "El motivo es obligatorio." };
+    const pc = postCorte(o.fecha), antes = o.ru;
+    o.ru = rutaNueva;
+    if (pc) o.postCorte = 1;
+    const h = HIST[o.id] || (HIST[o.id] = histDe(o));
+    h.unshift([getNow(), `Ruta: ${antes} → ${rutaNueva}${pc ? " · " + PC_TXT : ""}`, `${autor} · ${m}`]);
+    o._hist = h;
+    return { ok: true, o };
+  }
+  function resetAsig() {
+    mem2 = {};
+    try {
+      localStorage.removeItem(LS_ASIG);
+    } catch (e) {
+    }
+  }
+
+  // src/api/hoja.js
+  var LS_HOJAS = "bn_hojas";
+  var SALIDA_MIN = 7 * 60;
+  function leer3() {
+    try {
+      const r = JSON.parse(localStorage.getItem(LS_HOJAS) || "{}");
+      return r && typeof r === "object" ? r : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function escribir3() {
+    try {
+      localStorage.setItem(LS_HOJAS, JSON.stringify(mem3));
+    } catch (e) {
+    }
+  }
+  var mem3 = leer3();
+  var copia = (x) => JSON.parse(JSON.stringify(x));
+  var snap = (o) => ({ id: o.id, cli: o.cli, it: copia(o.it), cf: cfDe(o), st: o.st });
+  var itTxt = (it, cf) => it.map((i, k) => `${prod(i[0], i[1])} × ${cf[k]} ${unidad(i[0], i[1], cf[k])}`).join(", ");
+  function histAdd(o, txt2, autor) {
+    const h = HIST[o.id] || (HIST[o.id] = histDe(o));
+    h.unshift([getNow(), txt2, autor]);
+    o._hist = h;
+  }
+  function getHoja(fecha) {
+    return mem3[fecha] ? copia(mem3[fecha]) : null;
+  }
+  function armarHoja(fecha) {
+    const r = {};
+    RUTAS.forEach((ru) => {
+      const ch = choferDe(fecha, ru.id);
+      if (!ch) return;
+      const L = O.filter((o) => o.fecha === fecha && o.ru === ru.id && o.st === "Confirmado").sort((a, b) => a.id - b.id);
+      if (L.length) r[ru.id] = { chofer: { ...ch }, pedidos: L.map(snap) };
+    });
+    return r;
+  }
+  function pendientes(fecha) {
+    return O.filter((o) => o.fecha === fecha && o.st !== "Despachado" && o.st !== "Anulado" && (o.st !== "Confirmado" || !choferDe(fecha, o.ru))).sort((a, b) => a.id - b.id).map((o) => ({ o, motivo: o.st !== "Confirmado" ? "sin confirmar" : "ruta sin chofer" }));
+  }
+  function vigente(fecha) {
+    const h = mem3[fecha], m = {};
+    if (!h) return m;
+    Object.entries(h.base.rutas).forEach(([ru, x]) => x.pedidos.forEach((p) => {
+      m[p.id] = { ruta: ru, snap: p };
+    }));
+    h.adendas.forEach((a) => a.cambios.forEach((c) => {
+      if (c.tipo === "baja") delete m[c.id];
+      else m[c.id] = { ruta: c.ruta, snap: c.snap };
+    }));
+    return m;
+  }
+  function cambiosPendientes(fecha) {
+    if (!mem3[fecha]) return [];
+    const vig = vigente(fecha), cur = {}, out = [];
+    O.filter((o) => o.fecha === fecha && (o.st === "Confirmado" || o.st === "Despachado") && (vig[o.id] && vig[o.id].ruta === o.ru || choferDe(fecha, o.ru))).forEach((o) => {
+      cur[o.id] = o;
+    });
+    Object.values(cur).sort((a, b) => a.id - b.id).forEach((o) => {
+      const v = vig[o.id], s = snap(o);
+      if (!v) out.push({ tipo: "alta", ruta: o.ru, id: o.id, snap: s, texto: `Nuevo${o.late ? " (tardío)" : ""}: #${o.id} ${o.cli} · ${itTxt(s.it, s.cf)}` });
+      else if (v.ruta !== o.ru) out.push({ tipo: "mov", ruta: o.ru, de: v.ruta, id: o.id, snap: s, texto: `#${o.id} ${o.cli}: cambia de ${v.ruta} a ${o.ru}` });
+      else if (JSON.stringify([v.snap.it, v.snap.cf]) !== JSON.stringify([s.it, s.cf])) out.push({ tipo: "cant", ruta: o.ru, id: o.id, snap: s, texto: `#${o.id} ${o.cli}: ${itTxt(v.snap.it, v.snap.cf)} → ${itTxt(s.it, s.cf)}` });
+    });
+    Object.entries(vig).forEach(([id, v]) => {
+      if (cur[id]) return;
+      const o = O.find((x) => x.id === +id);
+      const mot = !o || o.fecha !== fecha ? "cambió de fecha" : o.st === "Anulado" ? "anulado" : o.st !== "Confirmado" && o.st !== "Despachado" ? "quedó sin confirmar" : "ruta sin chofer";
+      out.push({ tipo: "baja", ruta: v.ruta, id: +id, texto: `#${id} ${v.snap.cli} sale de la hoja: ${mot}` });
+    });
+    return out;
+  }
+  function despachable(o) {
+    return !!o && o.st === "Confirmado" && o.fecha === getToday() && getNowMinutes() >= SALIDA_MIN && !!vigente(o.fecha)[o.id];
+  }
+  function generarBase(fecha, autor) {
+    if (!pastCutoff()) return { ok: false, error: "La versión base se genera después del corte (desde las 16:31)." };
+    if (mem3[fecha]) return { ok: false, error: "Ya existe una versión base para este día." };
+    const rutas2 = armarHoja(fecha);
+    mem3[fecha] = { base: { hr: getNow(), autor, rutas: rutas2 }, adendas: [] };
+    escribir3();
+    Object.values(rutas2).forEach((x) => x.pedidos.forEach((p) => {
+      const o = O.find((y) => y.id === p.id);
+      if (o) histAdd(o, "Incluido en hoja de ruta base", autor);
+    }));
+    return { ok: true };
+  }
+  function emitirAdenda(fecha, autor) {
+    const h = mem3[fecha];
+    if (!h) return { ok: false, error: "Primero genera la versión base." };
+    const cambios = cambiosPendientes(fecha);
+    if (!cambios.length) return { ok: false, error: "No hay cambios pendientes." };
+    const n = h.adendas.length + 1;
+    h.adendas.push({ n, hr: getNow(), autor, cambios });
+    escribir3();
+    cambios.forEach((c) => {
+      const o = O.find((x) => x.id === c.id);
+      if (o) histAdd(o, `Incluido en adenda N°${n}`, autor);
+    });
+    return { ok: true, n };
+  }
+  function despachar(id, autor) {
+    const o = O.find((x) => x.id === id);
+    if (!despachable(o)) return { ok: false, error: "Este pedido no se puede despachar ahora." };
+    o.st = "Despachado";
+    histAdd(o, "Despachado", autor);
+    return { ok: true };
+  }
+  function deshacerDespacho(id, autor, motivo) {
+    const o = O.find((x) => x.id === id), m = String(motivo || "").trim();
+    if (!o || o.st !== "Despachado") return { ok: false, error: "El pedido no está despachado." };
+    if (o.fecha !== getToday()) return { ok: false, error: "Solo se puede deshacer el mismo día del despacho." };
+    if (!m) return { ok: false, error: "El motivo es obligatorio." };
+    o.st = "Confirmado";
+    histAdd(o, "Se deshace el despacho · vuelve a Confirmado", `${autor} · ${m}`);
+    return { ok: true };
+  }
+  function resetHojas() {
+    mem3 = {};
+    try {
+      localStorage.removeItem(LS_HOJAS);
+    } catch (e) {
+    }
+  }
+
+  // src/api/pedidos.js
+  var DIAS_DEMO = [DEMO_HOY, DEMO_MANANA, DEMO_PASADO];
+  var ddmm = (iso) => iso.split("-").reverse().slice(0, 2).join("-");
+  function histAdd2(o, txt2, quien) {
+    const h = HIST[o.id] || (HIST[o.id] = histDe(o));
+    h.unshift([getNow(), txt2, quien]);
+    o._hist = h;
+  }
+  var activo = (o) => !!o && o.st !== "Despachado" && o.st !== "Anulado";
+  var MOT_RN11 = "mismo cliente, producto, grado y fecha de entrega · RN-11";
+  var MOT_OC = "misma OC del cliente";
+  function esDuplicado(p) {
+    const k = new Set((p.it || []).map((i) => i[0] + "|" + i[1]));
+    for (const o of O) {
+      if (o.id === p.id || !activo(o) || o.cli !== p.cli) continue;
+      if (o.fecha === p.fecha && o.it.some((i) => k.has(i[0] + "|" + i[1]))) return { id: o.id, motivo: MOT_RN11 };
+      if (p.oc && o.oc && p.oc === o.oc) return { id: o.id, motivo: MOT_OC };
+    }
+    return null;
+  }
+  function anular(id, autor, motivo) {
+    const o = O.find((x) => x.id === id), m = String(motivo || "").trim();
+    if (!activo(o)) return { ok: false, error: "Este pedido no se puede anular." };
+    if (!m) return { ok: false, error: "El motivo es obligatorio." };
+    o.st = "Anulado";
+    delete o.falta;
+    delete o.deriv;
+    delete o.resp;
+    delete o.lin;
+    delete o.esp;
+    histAdd2(o, "Anulado", `${autor} · ${m}`);
+    return { ok: true, o };
+  }
+  function reprogramar(id, fechaNueva, autor, motivo) {
+    const o = O.find((x) => x.id === id), m = String(motivo || "").trim();
+    if (!activo(o)) return { ok: false, error: "Este pedido no se puede reprogramar." };
+    const i = DIAS_DEMO.indexOf(o.fecha), j = DIAS_DEMO.indexOf(fechaNueva);
+    if (j < 0 || Math.abs(j - i) !== 1) return { ok: false, error: "Solo se reprograma al día anterior o al siguiente." };
+    if (!m) return { ok: false, error: "El motivo es obligatorio." };
+    const dup = esDuplicado({ ...o, fecha: fechaNueva });
+    if (dup) return { ok: false, error: `Duplicado de #${dup.id} (${dup.motivo}): no se puede reprogramar.` };
+    const antes = o.fecha, st = o.st;
+    o.fecha = fechaNueva;
+    o.st = "Recibido";
+    delete o.cf;
+    delete o.falta;
+    delete o.deriv;
+    delete o.resp;
+    delete o.lin;
+    delete o.esp;
+    histAdd2(o, `Reprogramado: ${ddmm(antes)} → ${ddmm(fechaNueva)}${st !== "Recibido" ? ` · ${st} → Recibido` : ""}`, `${autor} · ${m}`);
+    return { ok: true, o };
+  }
+  function estadoTrasEdicion(antes, despues, st) {
+    const sum = (L) => L.reduce((m, [f, g, n]) => {
+      m[f + "|" + g] = (m[f + "|" + g] || 0) + n;
+      return m;
+    }, {});
+    const a = sum(antes), d = sum(despues);
+    if (Object.keys(d).some((k) => !(k in a))) return "Modificado";
+    if (Object.keys(a).some((k) => (d[k] || 0) < a[k])) return "Con faltante";
+    return st === "Confirmado" ? "Recibido" : st;
+  }
+
+  // js/app.js
+  var S = { role: "asis", f: { ch: "todos", st: "todos", ru: "todas", q: "", flag: "" }, fecha: DEMO_MANANA };
+  try {
+    const r = localStorage.getItem("bn_role");
+    if (r && ROLES[r]) S.role = r;
+  } catch (e) {
+  }
+  var draft = null;
+  var sk = null;
+  var cfs = null;
+  var rs = null;
+  var hs = null;
+  var $ = (id) => document.getElementById(id);
+  var esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  var tot = (o) => o.it.reduce((a, b) => a + b[2], 0);
+  var DIA_NOM = { [DEMO_HOY]: "lunes 30-11", [DEMO_MANANA]: "martes 01-12", [DEMO_PASADO]: "miércoles 02-12" };
+  var DIA_REL = { "-2": "Anteayer", "-1": "Ayer", "0": "Hoy", "1": "Mañana", "2": "Pasado" };
+  var DIAS = [DEMO_HOY, DEMO_MANANA, DEMO_PASADO].map((iso, i, a) => ({ iso, get label() {
+    return `${DIA_REL[i - a.indexOf(getToday())]} · ${DIA_NOM[iso]}`;
+  } }));
+  var fechaLabel = (iso) => {
+    const d = DIAS.find((x) => x.iso === iso);
+    return d ? d.label : iso;
+  };
+  var LS_KEY = "bn_orders";
+  function saveOrders() {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify(O));
+    } catch (e) {
+    }
+  }
+  function loadOrders() {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (!raw) return;
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        O.length = 0;
+        arr.forEach((o) => O.push(o));
+        O.forEach((o) => {
+          if (o._hist) HIST[o.id] = o._hist;
+        });
+      }
+    } catch (e) {
+    }
+  }
+  loadOrders();
+  var nextId = () => Math.max(1e3, ...O.map((o) => o.id)) + 1;
+  function drawRoles() {
+    $("roles").innerHTML = Object.entries(ROLES).map(([k, r]) => `<button type="button" class="role" data-r="${k}" aria-pressed="${S.role === k}"><span class="ic">${r.ic}</span><b>${r.name}</b><small>${r.desc}</small></button>`).join("");
+  }
+  $("roles").addEventListener("click", (e) => {
+    const b = e.target.closest(".role");
+    if (!b) return;
+    S.role = b.dataset.r;
+    $("lgMsg").textContent = "";
+    drawRoles();
+  });
+  function validarLogin(user, pass) {
+    const u = user.trim().toLowerCase();
+    if (!u || !pass) return "Ingresa usuario y contraseña.";
+    const k = Object.keys(ROLES).find((x) => ROLES[x].user.toLowerCase() === u);
+    if (!k || ROLES[k].pass !== pass) return "Usuario o contraseña incorrectos.";
+    if (k !== S.role) return `Este usuario no corresponde al rol ${ROLES[S.role].name}. Elige el rol ${ROLES[k].name}.`;
+    return "";
+  }
+  $("lgForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const err = validarLogin($("lgUser").value, $("lgPass").value);
+    $("lgMsg").textContent = err;
+    if (err) {
+      $("lgPass").value = "";
+      $("lgPass").focus();
+      return;
+    }
+    try {
+      localStorage.setItem("bn_role", S.role);
+    } catch (x) {
+    }
+    $("lgPass").value = "";
+    enter();
+  });
+  $("logout").onclick = () => {
+    $("app").hidden = true;
+    $("login").hidden = false;
+    if ($("democlock")) $("democlock").hidden = true;
+    $("lgUser").value = "";
+    $("lgPass").value = "";
+    $("lgMsg").textContent = "";
+    location.hash = "";
+  };
+  function enter() {
+    $("login").hidden = true;
+    $("app").hidden = false;
+    mountDemoClock();
+    $("whoName").textContent = ROLES[S.role].person + " · " + ROLES[S.role].name;
+    if (!location.hash || !SCREENS.some((s) => "#" + s.id === location.hash)) location.hash = "bandeja";
+    else route();
+  }
+  function route() {
+    const id = location.hash.slice(1) || "bandeja";
+    const my = SCREENS.filter((s) => s.roles.includes(S.role));
+    $("tabs").innerHTML = my.map((s) => `<a href="#${s.id}" class="${s.ready ? "" : "off"}" ${s.id === id ? 'aria-current="page"' : ""}>${s.label}</a>`).join("");
+    const sc = SCREENS.find((s) => s.id === id);
+    if (!sc || !sc.roles.includes(S.role)) {
+      $("view").innerHTML = `<div class="soon"><b>Sin acceso</b>Esta pantalla no corresponde al rol ${esc(ROLES[S.role].name)}.</div>`;
+      return;
+    }
+    if (sc.id !== "stock") sk = null;
+    if (sc.id !== "confirmar") cfs = null;
+    if (sc.id !== "rutas") rs = null;
+    if (sc.id !== "hoja") hs = null;
+    if (sc.id === "bandeja") {
+      draft = null;
+      bandeja();
+    } else if (sc.id === "nuevo") {
+      orderForm(draft && draft.id ? draft.id : null);
+    } else if (sc.id === "stock") {
+      stock();
+    } else if (sc.id === "confirmar") {
+      confirmar();
+    } else if (sc.id === "rutas") {
+      rutas();
+    } else if (sc.id === "hoja") {
+      hoja();
+    } else $("view").innerHTML = `<div class="head"><div><h1>${sc.label}</h1></div></div><div class="soon"><b>Próximo paso del demo</b>Esta pantalla se construye en la siguiente iteración.</div>`;
+  }
+  addEventListener("hashchange", () => {
+    if (!$("app").hidden) route();
+  });
+  function bandeja() {
+    const dia = S.fecha;
+    const todos = O.filter((o) => o.fecha === dia), list = todos.filter((o) => o.st !== "Anulado"), nAnu = todos.length - list.length;
+    const sumF = (fn) => list.reduce((a, o) => a + o.it.reduce((b, [f, g, n]) => b + (fn(f, g) ? n : 0), 0), 0);
+    const prodStats = [
+      ["Plátano total", sumF((f) => ["pex", "pgr", "ded"].includes(f)), "cajas"],
+      ...FAM.pina.grados.map(([g]) => [prod("pina", g), sumF((f, x) => f === "pina" && x === g), unidad("pina", g, 2)]),
+      [prod("barr", ""), sumF((f) => f === "barr"), "cajas"]
+    ];
+    const totCant = list.reduce((a, o) => a + tot(o), 0);
+    const nAd = S.role === EMISOR_ADENDA ? DIAS.reduce((a, d) => a + cambiosPendientes(d.iso).length, 0) : 0;
+    const now = getNow();
+    $("view").innerHTML = `
+ <div class="head"><div><h1>Bandeja de pedidos</h1><p>Entrega ${esc(fechaLabel(dia))} · ${list.length} pedidos · ${totCant} cajas/bandejas${nAnu ? ` · ${nAnu} ${nAnu === 1 ? "anulado" : "anulados"}` : ""}</p></div>
+ <div class="daynav" id="daynav">${DIAS.map((d) => `<button class="chip" data-d="${d.iso}" aria-pressed="${d.iso === dia}">${esc(d.label)}</button>`).join("")}</div></div>
+
+ ${nAd ? `<p class="flag t blk" style="margin:0 0 12px"><b>${nAd} ${nAd === 1 ? "cambio pendiente" : "cambios pendientes"} de adenda</b> · <a href="#hoja">Ver en Hoja de ruta</a></p>` : ""}
+ <div class="stats">
+  ${prodStats.map(([n, c, u]) => `<div class="stat"><b>${esc(c.toLocaleString("es-CL"))}</b><span>${esc(n)} (${esc(u)})</span></div>`).join("")}
+  ${(() => {
+      const n = list.filter((o) => o.falta === "derivado").length;
+      return `<button type="button" class="stat" id="stDer" aria-pressed="${S.f.flag === "derivado"}"><b style="${n ? "color:var(--red)" : ""}">${n}</b><span>Faltantes derivados</span></button>`;
+    })()}
+ </div>
+ <div class="filters" id="chips"></div>
+ <div class="scroll"><table class="stack"><thead><tr><th>N°</th><th>Cliente</th><th>Canal</th><th>Productos</th><th class="num">Cantidad</th><th>Ruta</th><th>Estado</th></tr></thead><tbody id="rows"></tbody></table></div>
+ <p class="note" style="margin-top:10px">Haz clic en un pedido para ver el detalle. Hora simulada: ${now} ${pastCutoff() ? "· pasado el corte (16:30)" : "· antes del corte (16:30)"}.</p>`;
+    $("daynav").querySelectorAll("[data-d]").forEach((b) => b.onclick = () => {
+      S.fecha = b.dataset.d;
+      bandeja();
+    });
+    $("stDer").onclick = () => {
+      S.f.flag = S.f.flag === "derivado" ? "" : "derivado";
+      $("stDer").setAttribute("aria-pressed", S.f.flag === "derivado");
+      drawChips();
+      drawRows();
+    };
+    drawChips();
+    drawRows();
+  }
+  function drawChips() {
+    const chs = [["todos", "Todos"], ["portal", "Portal"], ["correo", "Correo"], ["wa", "WhatsApp"], ["manual", "Manual"], ["tel", "Teléfono"]];
+    $("chips").innerHTML = chs.map(([k, n]) => `<button class="chip" data-k="${k}" aria-pressed="${S.f.ch === k}">${n}</button>`).join("") + `<select id="fSt" aria-label="Estado"><option value="todos">Todos los estados</option>${Object.keys(ST).map((s) => `<option ${S.f.st === s ? "selected" : ""}>${s}</option>`).join("")}</select><select id="fRu" aria-label="Ruta"><option value="todas">Todas las rutas</option>${RUTAS.map((r) => `<option value="${esc(r.id)}" ${S.f.ru === r.id ? "selected" : ""}>${esc(r.id)}</option>`).join("")}</select><input id="fQ" type="search" placeholder="Buscar cliente o N°" value="${esc(S.f.q)}">` + (S.f.flag ? `<button class="chip" aria-pressed="true" id="fFlag">${S.f.flag === "derivado" ? "Faltantes derivados" : "Tardíos"} ✕</button>` : "");
+    $("chips").querySelectorAll("[data-k]").forEach((b) => b.onclick = () => {
+      S.f.ch = b.dataset.k;
+      drawChips();
+      drawRows();
+    });
+    $("fSt").onchange = (e) => {
+      S.f.st = e.target.value;
+      drawRows();
+    };
+    $("fRu").onchange = (e) => {
+      S.f.ru = e.target.value;
+      drawRows();
+    };
+    $("fQ").oninput = (e) => {
+      S.f.q = e.target.value;
+      drawRows();
+    };
+    if ($("fFlag")) $("fFlag").onclick = () => {
+      S.f.flag = "";
+      if ($("stDer")) $("stDer").setAttribute("aria-pressed", "false");
+      drawChips();
+      drawRows();
+    };
+  }
+  function drawRows() {
+    const q = S.f.q.trim().toLowerCase();
+    const L = O.filter((o) => o.fecha === S.fecha && (S.f.ch === "todos" || o.ch === S.f.ch) && (S.f.st === "todos" || o.st === S.f.st) && (S.f.ru === "todas" || o.ru === S.f.ru) && (!S.f.flag || (S.f.flag === "derivado" ? o.falta === "derivado" : o[S.f.flag])) && (!q || o.cli.toLowerCase().includes(q) || String(o.id).includes(q)));
+    $("rows").innerHTML = L.length ? L.map((o) => `<tr data-id="${o.id}">
+  <td class="id" data-l="N°">#${o.id}</td>
+  <td class="wide" data-l="Cliente" style="order:-1"><b>${esc(o.cli)}</b><br>${o.late ? '<span class="flag t">Tardío · adenda</span>' : ""}${o.falta === "derivado" ? `<span class="flag">${S.role === "asis" ? "Derivado: responder" : "Derivado: esperando respuesta"}</span>` : ""}</td>
+  <td data-l="Canal"><span class="ch"><i style="background:${CH[o.ch].c}"></i>${CH[o.ch].n}</span> <span class="note">${o.hr}</span></td>
+  <td class="prod wide" data-l="Productos">${o.it.map((i) => `${esc(prod(i[0], i[1]))} × ${i[2]} ${esc(unidad(i[0], i[1], i[2]))}`).join("<br>")}</td>
+  <td class="num" data-l="Cantidad">${tot(o)}</td>
+  <td data-l="Ruta" style="white-space:nowrap">${esc(o.ru)}<br><span class="note">${esc((choferDe(o.fecha, o.ru) || { nombre: "sin chofer" }).nombre)}</span></td>
+  <td class="r" data-l="Estado"><span class="st" style="color:${ST[o.st]}">${o.st}</span></td></tr>`).join("") : `<tr><td colspan="7" class="empty">No hay pedidos con estos filtros.</td></tr>`;
+    $("rows").querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => openOrder(+tr.dataset.id));
+  }
+  function hpush(o, txt2) {
+    const h = HIST[o.id] || (HIST[o.id] = histDe(o));
+    h.unshift([getNow(), txt2, ROLES[S.role].person]);
+    o._hist = h;
+  }
+  function faltaHTML(o) {
+    const dv = o.deriv || {}, rp = o.resp || {};
+    if (o.falta === "derivado") return `<p class="flag blk">Faltante derivado por el jefe de patio.<br>Jefe de patio · ${esc(dv.hr || "")}: ${esc(dv.msg || "")}</p>${S.role === "asis" ? `<label class="f">Respuesta acordada con el cliente <span class="req">*</span><textarea id="drRespTxt" rows="3" placeholder="Ej. el cliente acepta 140 cajas · acepta Plátano extra G2"></textarea></label>
+   <button type="button" class="btn" id="drResp" style="margin-top:12px">Responder al jefe de patio</button>` : '<p class="note">Esperando respuesta del asistente.</p>'}`;
+    if (o.falta === "respondido") return `<p class="flag t blk">Respondido · esperando registro del jefe de patio.<br>Asistente · ${esc(rp.hr || "")}: ${esc(rp.msg || "")}</p>`;
+    if (o.falta === "espera") return `<p class="flag t blk">Con faltante: el jefe de patio espera fruta en el día.</p>`;
+    return "";
+  }
+  function onResponder(o, msg) {
+    if (S.role !== "asis" || o.falta !== "derivado" || !msg) return;
+    o.resp = { msg, hr: getNow(), autor: ROLES[S.role].person };
+    o.falta = "respondido";
+    hpush(o, "Respuesta del asistente: " + msg);
+    saveOrders();
+    toast(`Respuesta enviada al jefe de patio (#${o.id})`);
+    bandeja();
+    openOrder(o.id);
+  }
+  function openOrder(id) {
+    const o = O.find((x) => x.id === id);
+    const h = histDe(o);
+    let editHTML = "";
+    if (!activo(o) || S.role !== "asis") {
+      editHTML = "";
+    } else {
+      editHTML = `${postCorte(o.fecha) ? `<p class="flag t blk">Pasado el corte: el cambio se marca “${esc(PC_TXT)}”.</p>` : ""}<button class="btn" id="drEdit" style="margin-top:12px">Editar pedido</button>`;
+    }
+    $("drawer").innerHTML = `<button class="x" id="drX" aria-label="Cerrar">×</button>
+ <span class="ch"><i style="background:${CH[o.ch].c}"></i>${CH[o.ch].n} · ${o.hr}</span>
+ <h2>Pedido #${o.id}</h2><p style="margin:4px 0 0">${esc(o.cli)}</p>
+ ${o.late ? `<p class="flag t" style="margin-top:10px">Llegó después del corte de 16:30. Irá en adenda.</p>` : ""}
+ ${faltaHTML(o)}
+ ${o.raw ? `<h3>Mensaje original</h3><div class="raw" style="--c:${CH[o.ch].c}">${esc(o.raw)}</div>` : ""}
+ <h3>Formato estándar</h3>
+ <div class="scroll"><table><thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Kg / unidades</th></tr></thead><tbody>${o.it.map((i) => `<tr><td>${esc(prod(i[0], i[1]))}</td><td class="num">${i[2]} ${esc(unidad(i[0], i[1], i[2]))}</td><td class="num">${esc(medida(i[0], i[1], i[2]).txt)}</td></tr>`).join("")}</tbody></table></div>
+ <dl class="kv"><dt>Estado</dt><dd style="color:${ST[o.st]}">${o.st}</dd><dt>Ruta</dt><dd>${esc(o.ru)} · ${esc((choferDe(o.fecha, o.ru) || { nombre: "sin chofer" }).nombre)}</dd><dt>Entrega</dt><dd>${esc(fechaLabel(o.fecha))}</dd>${o.obs ? `<dt>Observación</dt><dd>${esc(o.obs)}</dd>` : ""}</dl>
+ ${editHTML}
+ ${accionesHTML(o)}
+ <h3>Historial</h3><ul class="hist">${h.map((x) => `<li><time>${x[0]}</time><span>${esc(x[1])} <span class="note">· ${esc(x[2])}</span></span></li>`).join("")}</ul>`;
+    $("drawer").hidden = false;
+    $("scrim").hidden = false;
+    $("drX").onclick = closeDr;
+    if ($("drEdit")) $("drEdit").onclick = () => {
+      closeDr();
+      draft = orderToDraft(o);
+      location.hash = "nuevo";
+    };
+    if ($("drResp")) {
+      const sync = () => {
+        const v = !!$("drRespTxt").value.trim();
+        $("drResp").disabled = !v;
+        $("drResp").style.opacity = v ? "" : ".5";
+      };
+      $("drRespTxt").oninput = sync;
+      sync();
+      $("drResp").onclick = () => onResponder(o, $("drRespTxt").value.trim());
+    }
+    $("drawer").querySelectorAll("[data-rep]").forEach((b) => b.onclick = () => onReprogramar(o, b.dataset.rep));
+    if ($("drAnu")) $("drAnu").onclick = () => onAnular(o);
+  }
+  function accionesHTML(o) {
+    if (!activo(o) || S.role !== "asis") return "";
+    const seq = DIAS.map((d) => d.iso), i = seq.indexOf(o.fecha), prev = seq[i - 1], next = seq[i + 1];
+    return `<div class="formbtns" style="margin-top:12px">
+  ${prev ? `<button type="button" class="chip" data-rep="${esc(prev)}">← Reprogramar al ${esc(diaCorto(prev))}</button>` : ""}
+  ${next ? `<button type="button" class="chip" data-rep="${esc(next)}">Reprogramar al ${esc(diaCorto(next))} →</button>` : ""}
+  <button type="button" class="chip" id="drAnu" style="color:var(--red)">Anular pedido</button></div>`;
+  }
+  function trasCambio(o, msg) {
+    saveOrders();
+    toast(msg);
+    bandeja();
+    openOrder(o.id);
+  }
+  function onReprogramar(o, fecha) {
+    openMotivo(`Reprogramar pedido #${o.id}`, `<p style="margin-top:0">${esc(o.cli)}: ${esc(diaCorto(o.fecha))} → <b>${esc(diaCorto(fecha))}</b></p>
+  <p class="note">El pedido vuelve a “Recibido” en el nuevo día y se debe confirmar de nuevo.</p>`, "Reprogramar", (m) => {
+      const r = reprogramar(o.id, fecha, ROLES[S.role].person, m);
+      if (!r.ok) {
+        toast(r.error);
+        return;
+      }
+      trasCambio(o, `Pedido #${o.id} reprogramado al ${diaCorto(fecha)}`);
+    });
+  }
+  function onAnular(o) {
+    openMotivo(`Anular pedido #${o.id}`, `<p style="margin-top:0">${esc(o.cli)} · ${esc(diaCorto(o.fecha))}</p>
+  <p class="note">El pedido queda “Anulado”: no se confirma, no usa stock y no entra en la hoja de ruta.</p>`, "Anular pedido", (m) => {
+      const r = anular(o.id, ROLES[S.role].person, m);
+      if (!r.ok) {
+        toast(r.error);
+        return;
+      }
+      trasCambio(o, `Pedido #${o.id} anulado`);
+    });
+  }
+  function closeDr() {
+    $("drawer").hidden = true;
+    $("scrim").hidden = true;
+  }
+  $("scrim").onclick = closeDr;
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (!$("modal") || $("modal").hidden) closeDr();
+    }
+  });
+  function orderToDraft(o) {
+    return {
+      id: o.id,
+      cli: o.cli,
+      fecha: o.fecha,
+      ch: o.ch,
+      st: o.st,
+      ru: o.ru,
+      it: o.it.map((i) => [i[0], i[1], i[2]]),
+      obs: o.obs || "",
+      oc: o.oc || "",
+      motivo: "",
+      _orig: JSON.parse(JSON.stringify({ cli: o.cli, fecha: o.fecha, it: o.it, obs: o.obs || "", oc: o.oc || "" }))
+    };
+  }
+  var gradoInicial = (fam) => FAM[fam].grados.length ? FAM[fam].grados[0][0] : "";
+  function newDraft() {
+    return {
+      id: null,
+      cli: "",
+      fecha: S.fecha === getToday() ? tomorrow(getToday()) : S.fecha,
+      ch: "manual",
+      st: "Recibido",
+      it: [["pex", gradoInicial("pex"), ""]],
+      obs: "",
+      oc: "",
+      motivo: "",
+      _orig: null
+    };
+  }
+  function orderForm() {
+    if (!draft) draft = newDraft();
+    const editing = draft.id != null;
+    $("view").innerHTML = `
+ <div class="head"><div><h1>${editing ? "Editar pedido #" + draft.id : "Ingresar pedido"}</h1><p>${editing ? "Edición del pedido" : "Nuevo pedido"}</p></div></div>
+ <div class="formwrap">
+  <form class="orderform" id="of" autocomplete="off">
+   <h3>Datos</h3>
+   <label class="f">Cliente
+    <input id="ofCli" list="cliList" placeholder="Buscar cliente…" value="${esc(draft.cli)}">
+    <datalist id="cliList">${CLI.map((c) => `<option value="${esc(c.n)}">${esc(c.ru)}</option>`).join("")}</datalist>
+   </label>
+   <div class="row2">
+    <label class="f">Fecha de entrega
+     <select id="ofFecha">${DIAS.map((d) => `<option value="${d.iso}" ${d.iso === draft.fecha ? "selected" : ""}>${esc(d.label)}</option>`).join("")}</select>
+    </label>
+    <label class="f">Canal de origen
+     <select id="ofCh" ${editing ? "disabled" : ""}>${["manual", "tel"].concat(editing && !["manual", "tel"].includes(draft.ch) ? [draft.ch] : []).map((k) => `<option value="${k}" ${k === draft.ch ? "selected" : ""}>${CH[k].n}</option>`).join("")}</select>
+    </label>
+   </div>
+   <label class="f">N° de orden de compra, OC (opcional)
+    <input id="ofOc" inputmode="numeric" maxlength="10" placeholder="10 dígitos" value="${esc(draft.oc || "")}">
+   </label>
+
+   <h3>Productos</h3>
+   <div id="ofItems"></div>
+   <button type="button" class="chip" id="ofAdd">+ Agregar producto</button>
+
+   <h3>Observación ${editing ? "y motivo" : "(opcional)"}</h3>
+   <label class="f">Observación (opcional)<input id="ofObs" value="${esc(draft.obs)}" placeholder="Nota interna…"></label>
+   ${editing ? `<label class="f">Motivo del cambio <span style="color:var(--red)">*</span><input id="ofMot" value="${esc(draft.motivo)}" placeholder="Por qué se edita el pedido"></label>` : ""}
+
+   <div class="formbtns">
+    <button type="button" class="btn" id="ofSave">${editing ? "Guardar cambios" : "Crear pedido"}</button>
+    <button type="button" class="chip" id="ofCancel">Cancelar</button>
+   </div>
+  </form>
+
+  <aside class="valid" id="ofValid"></aside>
+ </div>`;
+    drawItems();
+    $("ofAdd").onclick = () => {
+      draft.it.push(["pex", gradoInicial("pex"), ""]);
+      drawItems();
+      syncAndValidate();
+    };
+    $("ofCli").oninput = (e) => {
+      draft.cli = e.target.value;
+      syncAndValidate();
+    };
+    $("ofFecha").onchange = (e) => {
+      draft.fecha = e.target.value;
+      syncAndValidate();
+    };
+    if (!editing) $("ofCh").onchange = (e) => {
+      draft.ch = e.target.value;
+      syncAndValidate();
+    };
+    $("ofOc").oninput = (e) => {
+      draft.oc = e.target.value.trim();
+      syncAndValidate();
+    };
+    $("ofObs").oninput = (e) => {
+      draft.obs = e.target.value;
+      syncAndValidate();
+    };
+    if (editing) $("ofMot").oninput = (e) => {
+      draft.motivo = e.target.value;
+      syncAndValidate();
+    };
+    $("ofSave").onclick = onSaveClick;
+    $("ofCancel").onclick = onCancel;
+    syncAndValidate();
+  }
+  function drawItems() {
+    const head = `<div class="itemrow itemhead" aria-hidden="true"><span>Producto</span><span>Grado / Calibre</span><span>Cantidad</span><span></span></div>`;
+    $("ofItems").innerHTML = head + draft.it.map((it, i) => {
+      const [f, g, n] = it;
+      const fam = FAM[f] || { grados: [], campo: "" };
+      const grados = fam.grados;
+      const uni = unidad(f, g, n === "" ? 2 : n);
+      const gradoCell = grados.length ? `<select class="itGr" aria-label="${esc(fam.campo)}">${grados.map(([gk, gl]) => `<option value="${gk}" ${gk === g ? "selected" : ""}>${esc(gl)}</option>`).join("")}</select>` : `<span class="nograde">Sin ${fam.campo ? esc(fam.campo.toLowerCase()) : "grado"}</span>`;
+      return `<div class="itemrow" data-i="${i}">
+   <select class="itFam" aria-label="Producto">${Object.entries(FAM).map(([k, v]) => `<option value="${k}" ${k === f ? "selected" : ""}>${esc(v.n)}</option>`).join("")}</select>
+   ${gradoCell}
+   <label class="itNwrap"><input class="itN" type="number" min="1" step="1" placeholder="0" value="${n === "" ? "" : n}"><span class="itU">${esc(uni)}</span></label>
+   <button type="button" class="itDel" aria-label="Quitar" ${draft.it.length <= 1 ? "disabled" : ""}>×</button>
+  </div>`;
+    }).join("");
+    $("ofItems").querySelectorAll(".itemrow[data-i]").forEach((row) => {
+      const i = +row.dataset.i;
+      row.querySelector(".itFam").onchange = (e) => {
+        draft.it[i][0] = e.target.value;
+        draft.it[i][1] = gradoInicial(e.target.value);
+        drawItems();
+        syncAndValidate();
+      };
+      const gr = row.querySelector(".itGr");
+      if (gr) gr.onchange = (e) => {
+        draft.it[i][1] = e.target.value;
+        drawItems();
+        syncAndValidate();
+      };
+      row.querySelector(".itN").oninput = (e) => {
+        const v = e.target.value;
+        draft.it[i][2] = v === "" ? "" : parseInt(v, 10);
+        syncAndValidate();
+      };
+      row.querySelector(".itDel").onclick = () => {
+        if (draft.it.length > 1) {
+          draft.it.splice(i, 1);
+          drawItems();
+          syncAndValidate();
+        }
+      };
+    });
+  }
+  var validItems = (it) => it.filter((i) => Number.isInteger(i[2]) && i[2] > 0);
+  function findDuplicate(d) {
+    return esDuplicado({ id: d.id, cli: d.cli, fecha: d.fecha, oc: d.oc, it: validItems(d.it) });
+  }
+  function isLate(d) {
+    return d.id == null && pastCutoff() && d.fecha === tomorrow(getToday());
+  }
+  function validateDraft(d) {
+    const errors = [];
+    if (!d.cli.trim()) errors.push("Falta el cliente.");
+    else if (!CLI.some((c) => c.n === d.cli)) errors.push("El cliente no está en el catálogo.");
+    if (!d.fecha) errors.push("Falta la fecha de entrega.");
+    const vi = validItems(d.it);
+    if (vi.length === 0) errors.push("Agrega al menos un producto con cantidad (entero > 0).");
+    if (d.it.some((i) => i[2] !== "" && (!Number.isInteger(i[2]) || i[2] < 1))) errors.push("La cantidad debe ser un entero mayor que 0.");
+    if (d.id != null && !d.motivo.trim()) errors.push("Al editar, el motivo del cambio es obligatorio.");
+    if (d.oc && !/^\d{10}$/.test(d.oc)) errors.push("La OC debe tener 10 dígitos.");
+    const dup = findDuplicate(d);
+    if (dup) errors.push("__DUP__");
+    const cant = vi.reduce((a, i) => a + i[2], 0);
+    const kgTotal = vi.reduce((a, i) => a + (i[0] === "pina" ? 0 : medida(i[0], i[1], i[2]).valor), 0);
+    const uniPina = vi.reduce((a, i) => a + (i[0] === "pina" ? medida(i[0], i[1], i[2]).valor : 0), 0);
+    const ruta = d.id != null && d._orig && d.cli === d._orig.cli ? d.ru : rutaDe(d.cli);
+    const pc = d.id != null && !!d._orig && (postCorte(d._orig.fecha) || postCorte(d.fecha));
+    return { ok: errors.length === 0, errors, dup, late: isLate(d), pc, cant, kgTotal, uniPina, ruta };
+  }
+  var lastValid = { ok: false };
+  function syncAndValidate() {
+    const v = validateDraft(draft);
+    lastValid = v;
+    const dupLink = v.dup ? `<p class="flag blk" style="margin-top:0">Duplicado de <a href="#" id="vDup">#${v.dup.id}</a> (${esc(v.dup.motivo)}).<br>No se puede guardar: corrige el cliente, la fecha, el producto/grado o la OC, o edita o anula el pedido original.</p>` : "";
+    const errs = v.errors.filter((e) => e !== "__DUP__");
+    $("ofValid").innerHTML = `
+  <h3>Validación</h3>
+  ${dupLink}
+  ${v.late ? `<p class="flag t">Tardío: se guardará marcado “Tardío · adenda”.</p>` : ""}
+  ${v.pc ? `<p class="flag t blk">${esc(PC_TXT)}: el cambio entrará en la próxima adenda de la hoja de ruta.</p>` : ""}
+  ${errs.length ? `<ul class="vlist">${errs.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : v.dup ? "" : `<p class="note" style="color:var(--leaf)">Todo listo para guardar.</p>`}
+  <h3>Resumen</h3>
+  <dl class="kv">
+   <dt>Cliente</dt><dd>${esc(draft.cli || "—")}</dd>
+   <dt>Entrega</dt><dd>${esc(fechaLabel(draft.fecha))}</dd>
+   <dt>Total</dt><dd>${v.cant} cajas/bandejas</dd>
+   <dt>Kg aprox.</dt><dd>${v.kgTotal ? v.kgTotal.toLocaleString("es-CL") + " kg" : "—"}</dd>
+   <dt>Unidades piña</dt><dd>${v.uniPina ? v.uniPina.toLocaleString("es-CL") + " u" : "—"}</dd>
+   <dt>Ruta</dt><dd>${esc(v.ruta || "—")}</dd>
+  </dl>`;
+    if ($("vDup")) $("vDup").onclick = (e) => {
+      e.preventDefault();
+      const id = v.dup.id;
+      draft = null;
+      location.hash = "bandeja";
+      setTimeout(() => openOrder(id), 0);
+    };
+    $("ofSave").disabled = !v.ok;
+    $("ofSave").style.opacity = v.ok ? "" : ".5";
+  }
+  var itemTxt = (i) => `${prod(i[0], i[1])} × ${i[2]} ${unidad(i[0], i[1], i[2])}`;
+  function diffLines(d) {
+    const lines = [];
+    if (d.id == null) {
+      lines.push(["Nuevo pedido", "—", `${d.cli} · ${validItems(d.it).map(itemTxt).join(", ")}`]);
+      return lines;
+    }
+    const o = d._orig;
+    if (o.cli !== d.cli) lines.push(["Cliente", o.cli, d.cli]);
+    if (o.fecha !== d.fecha) lines.push(["Fecha", fechaLabel(o.fecha), fechaLabel(d.fecha)]);
+    const antes = o.it.map(itemTxt).join(", ");
+    const desp = validItems(d.it).map(itemTxt).join(", ");
+    if (antes !== desp) lines.push(["Productos", antes, desp]);
+    if ((o.oc || "") !== (d.oc || "")) lines.push(["OC", o.oc || "—", d.oc || "—"]);
+    if ((o.obs || "") !== (d.obs || "")) lines.push(["Observación", o.obs || "—", d.obs || "—"]);
+    if (lines.length === 0) lines.push(["Sin cambios en los datos", "—", "—"]);
+    return lines;
+  }
+  function onSaveClick() {
+    if (!lastValid.ok) return;
+    const d = draft, editing = d.id != null;
+    const lines = diffLines(d);
+    openModal(
+      `${editing ? "Confirmar cambios al pedido #" + d.id : "Confirmar nuevo pedido"}`,
+      `<table class="difftbl"><thead><tr><th>Campo</th><th>Antes</th><th>Después</th></tr></thead><tbody>${lines.map((l) => `<tr><td>${esc(l[0])}</td><td class="mut">${esc(l[1])}</td><td><b>${esc(l[2])}</b></td></tr>`).join("")}</tbody></table>
+   ${d.id != null ? `<p class="note">Motivo: ${esc(d.motivo)}</p>` : ""}
+   ${isLate(d) ? `<p class="flag t">Se marcará como “Tardío · adenda”.</p>` : ""}
+   ${editing && lastValid.pc ? `<p class="flag t blk">Se marcará “${esc(PC_TXT)}”.</p>` : ""}
+   ${(() => {
+        if (!editing) return "";
+        const st2 = estadoTrasEdicion(d._orig.it, validItems(d.it), d.st);
+        if (st2 === d.st) return "";
+        const por = st2 === "Modificado" ? "cambió el tipo de producto" : st2 === "Con faltante" ? "queda con menos cantidad que la pedida" : "vuelve a revisión del jefe de patio";
+        return `<p class="note">El pedido pasará de “${esc(d.st)}” a “<b style="color:${ST[st2]}">${esc(st2)}</b>”: ${esc(por)}.</p>`;
+      })()}`,
+      "Confirmar",
+      () => commitSave()
+    );
+  }
+  function commitSave() {
+    const d = draft, now = getNow();
+    const editing = d.id != null;
+    const dup = findDuplicate(d);
+    if (dup) {
+      toast(`Duplicado de #${dup.id} (${dup.motivo}): no se guardó`);
+      return;
+    }
+    const vi = validItems(d.it).map((i) => [i[0], i[1], i[2]]);
+    const late = isLate(d);
+    const pc = editing && (postCorte(d._orig.fecha) || postCorte(d.fecha));
+    if (editing) {
+      const o = O.find((x) => x.id === d.id);
+      const lines = diffLines(d);
+      if (o.cli !== d.cli) o.ru = rutaDe(d.cli) || o.ru;
+      const st2 = estadoTrasEdicion(o.it, vi, o.st), st1 = o.st;
+      o.cli = d.cli;
+      o.fecha = d.fecha;
+      o.it = vi;
+      o.obs = d.obs;
+      o.st = st2;
+      if (pc) o.postCorte = 1;
+      if (d.oc) o.oc = d.oc;
+      else delete o.oc;
+      delete o.cf;
+      delete o.lin;
+      delete o.esp;
+      const h = HIST[o.id] || (HIST[o.id] = histDe(o)), quien = ROLES[S.role].person + (d.motivo ? ` · ${d.motivo}` : "");
+      lines.forEach((l) => h.unshift([now, `${l[0]}: ${l[1]} → ${l[2]}${pc ? " · " + PC_TXT : ""}`, quien]));
+      if (st2 !== st1) h.unshift([now, `Estado: ${st1} → ${st2}`, quien]);
+      o._hist = HIST[o.id];
+      saveOrders();
+      draft = null;
+      location.hash = "bandeja";
+      setTimeout(() => {
+        toast(`Pedido #${o.id} actualizado`);
+        openOrder(o.id);
+      }, 0);
+    } else {
+      const id = nextId();
+      const o = { id, cli: d.cli, ch: d.ch, hr: now, fecha: d.fecha, st: "Recibido", ru: rutaDe(d.cli), it: vi, obs: d.obs, raw: `Ingresado por ${ROLES[S.role].person}${d.oc ? "\nN° OC: " + d.oc : ""}${d.obs ? "\nNota: " + d.obs : ""}` };
+      if (d.oc) o.oc = d.oc;
+      if (late) o.late = 1;
+      const h = [[now, `Creado (${CH[d.ch].n})`, ROLES[S.role].person]];
+      HIST[id] = h;
+      o._hist = h;
+      O.push(o);
+      saveOrders();
+      S.fecha = d.fecha;
+      draft = null;
+      location.hash = "bandeja";
+      setTimeout(() => {
+        toast(`Pedido #${id} creado`);
+        openOrder(id);
+      }, 0);
+    }
+  }
+  function dirty() {
+    if (!draft) return false;
+    if (draft.id == null) return !!(draft.cli || draft.obs || draft.oc || validItems(draft.it).length);
+    const o = draft._orig;
+    return o.cli !== draft.cli || o.fecha !== draft.fecha || (o.obs || "") !== (draft.obs || "") || (o.oc || "") !== (draft.oc || "") || JSON.stringify(o.it) !== JSON.stringify(validItems(draft.it)) || !!draft.motivo;
+  }
+  function onCancel() {
+    if (dirty()) {
+      openModal("Descartar cambios", "<p>Hay cambios sin guardar. ¿Salir sin guardar?</p>", "Salir sin guardar", () => {
+        draft = null;
+        location.hash = "bandeja";
+      });
+    } else {
+      draft = null;
+      location.hash = "bandeja";
+    }
+  }
+  var diaCorto = (iso) => fechaLabel(iso).split(" · ").pop();
+  var skNum = (s) => s === "" ? "" : /^\d+$/.test(s) ? parseInt(s, 10) : NaN;
+  function skInit(fecha, extra = []) {
+    const r = getStock(fecha), v = {};
+    if (r) Object.entries(r.items).forEach(([k, n]) => v[k] = String(n));
+    sk = { fecha, v, extra, arr: arrastre(fecha) };
+  }
+  function skItems() {
+    const it = {};
+    Object.entries(sk.v).forEach(([k, s]) => {
+      const n = skNum(s);
+      if (Number.isInteger(n)) it[k] = n;
+    });
+    return it;
+  }
+  var skInvalid = () => Object.values(sk.v).some((s) => Number.isNaN(skNum(s)));
+  function skDirty() {
+    const r = getStock(sk.fecha);
+    return skInvalid() || diffStock(r ? r.items : {}, skItems()).length > 0;
+  }
+  function skRows(asg) {
+    const r = getStock(sk.fecha), on = /* @__PURE__ */ new Set([...Object.keys(asg), ...r ? Object.keys(r.items) : [], ...Object.keys(sk.arr), ...sk.extra]);
+    return filasStock().filter((k) => on.has(k));
+  }
+  function skEstado(k, asg) {
+    let n = skNum(sk.v[k] ?? "");
+    const a = asg[k] ? asg[k].cant : 0, fmt = (x) => x.toLocaleString("es-CL");
+    if (Number.isNaN(n)) return { t: "Valor inválido", c: "var(--red)", dif: "—", bad: 1 };
+    if (n === "" && sk.arr[k] !== void 0) n = sk.arr[k];
+    if (n === "") return { t: "Sin ingresar", c: "var(--amber)", dif: "—", vacio: 1 };
+    const d = n - a;
+    return d >= 0 ? { t: "OK", c: "var(--leaf)", dif: (d > 0 ? "+" : "") + fmt(d) } : { t: "Falta " + fmt(-d), c: "var(--red)", dif: "−" + fmt(-d), falta: 1 };
+  }
+  function stock() {
+    if (!sk) skInit(tomorrow(getToday()));
+    const r = getStock(sk.fecha), asg = asignado(sk.fecha), rows = skRows(asg), libres = filasStock().filter((k) => !rows.includes(k));
+    $("view").innerHTML = `<div class="stockpg">
+ <div class="head"><div><h1>Stock diario</h1><p>Stock disponible para despachar el ${esc(diaCorto(sk.fecha))} · ${r ? `Último guardado ${esc(r.hr)} por ${esc(r.autor)}` : "Sin stock guardado"}</p></div></div>
+ <div class="filters" id="skDays">${DIAS.map((d) => `<button type="button" class="chip" data-d="${esc(d.iso)}" aria-pressed="${d.iso === sk.fecha}">${esc(d.label)}</button>`).join("")}</div>
+ <div class="stats" id="skStats"></div>
+ ${Object.keys(sk.arr).length ? `<p class="note" style="margin:-8px 0 12px">Los productos sin valor guardado usan el saldo del ${esc(diaCorto(yesterday(sk.fecha)))} (stock − asignado). Escribe un valor para reemplazarlo.</p>` : ""}
+ <div class="scroll"><table class="stack"><thead><tr><th>Producto</th><th>Stock</th><th class="num">Asignado</th><th class="num">Diferencia</th><th>Estado</th></tr></thead><tbody id="skRows">${rows.length ? rows.map((k) => {
+      const a = asg[k], nom = nombreStock(k);
+      return `<tr data-k="${esc(k)}">
+  <td class="wide" data-l="Producto"><b>${esc(nom)}</b>${sk.arr[k] !== void 0 ? `<br><span class="note">Saldo del ${esc(diaCorto(yesterday(sk.fecha)))}: ${esc(sk.arr[k].toLocaleString("es-CL"))} ${esc(unidadStock(k, sk.arr[k]))}</span>` : ""}</td>
+  <td data-l="Stock"><label class="itNwrap"><input class="skN" type="number" min="0" step="1" inputmode="numeric" placeholder="${esc(sk.arr[k] !== void 0 ? sk.arr[k] : "—")}" aria-label="${esc("Stock " + nom)}" value="${esc(sk.v[k] ?? "")}"><span class="itU">${esc(unidadStock(k, 2))}</span></label></td>
+  <td class="num" data-l="Asignado">${a ? `${esc(a.cant.toLocaleString("es-CL"))} ${esc(unidadStock(k, a.cant))} · ${a.ids.length} ${a.ids.length === 1 ? "pedido" : "pedidos"}` : "—"}</td>
+  <td class="num skDif" data-l="Diferencia"></td>
+  <td class="r skSt" data-l="Estado"></td></tr>`;
+    }).join("") : `<tr><td colspan="5" class="empty">No hay pedidos para este día. Agrega un producto para ingresar su stock.</td></tr>`}</tbody></table></div>
+ ${libres.length ? `<div class="filters" style="margin-top:12px"><select id="skAddSel" aria-label="Producto a agregar">${libres.map((k) => `<option value="${esc(k)}">${esc(nombreStock(k))}</option>`).join("")}</select><button type="button" class="chip" id="skAdd">+ Agregar producto</button></div>` : ""}
+ <div id="skAlert"></div>
+ <div class="formbtns"><button type="button" class="btn" id="skSave">Guardar stock</button><button type="button" class="chip" id="skUndo">Descartar</button></div>
+ <h3>Historial</h3>
+ <ul class="hist">${r && r.hist.length ? r.hist.map((x) => `<li><time>${esc(x[0])}</time><span>${esc(x[1])} <span class="note">· ${esc(x[2])}</span></span></li>`).join("") : '<li><span class="note">Sin guardados para este día.</span></li>'}</ul>
+ </div>`;
+    $("skDays").querySelectorAll("[data-d]").forEach((b) => b.onclick = () => {
+      const f = b.dataset.d;
+      if (f === sk.fecha) return;
+      const go = () => {
+        skInit(f);
+        stock();
+      };
+      if (skDirty()) openModal("Descartar cambios", `<p>Hay cambios sin guardar en el stock del ${esc(diaCorto(sk.fecha))}. ¿Cambiar de día sin guardar?</p>`, "Cambiar sin guardar", go);
+      else go();
+    });
+    $("skRows").querySelectorAll(".skN").forEach((inp) => inp.oninput = (e) => {
+      sk.v[e.target.closest("tr").dataset.k] = e.target.validity.badInput ? "x" : e.target.value.trim();
+      skPaint();
+    });
+    if ($("skAdd")) $("skAdd").onclick = () => {
+      const k = $("skAddSel").value;
+      sk.extra.push(k);
+      stock();
+      const i = [...$("skRows").querySelectorAll("tr[data-k]")].find((tr) => tr.dataset.k === k);
+      if (i) i.querySelector(".skN").focus();
+    };
+    $("skUndo").onclick = () => {
+      if (skDirty()) openModal("Descartar cambios", "<p>Se perderán los cambios sin guardar y volverá el último stock guardado.</p>", "Descartar", () => {
+        skInit(sk.fecha, sk.extra);
+        stock();
+      });
+    };
+    $("skSave").onclick = onStockSave;
+    skPaint();
+  }
+  function skPaint() {
+    const asg = asignado(sk.fecha), ids = /* @__PURE__ */ new Set();
+    let conStock = 0, sinIng = 0, falt = 0;
+    $("skRows").querySelectorAll("tr[data-k]").forEach((tr) => {
+      const k = tr.dataset.k, e = skEstado(k, asg);
+      tr.querySelector(".skN").setAttribute("aria-invalid", e.bad ? "true" : "false");
+      tr.querySelector(".skDif").textContent = e.dif;
+      tr.querySelector(".skSt").innerHTML = `<span class="st" style="color:${e.c}">${esc(e.t)}</span>`;
+      if (e.vacio) sinIng++;
+      else if (!e.bad) conStock++;
+      if (e.falta) {
+        falt++;
+        asg[k].ids.forEach((i) => ids.add(i));
+      }
+    });
+    const totAsg = Object.values(asg).reduce((a, x) => a + x.cant, 0);
+    $("skStats").innerHTML = `<div class="stat"><b>${conStock}</b><span>Productos con stock ingresado</span></div>
+  <div class="stat"><b>${totAsg.toLocaleString("es-CL")}</b><span>Cajas/bandejas asignadas</span></div>
+  <div class="stat"><b style="${falt ? "color:var(--red)" : ""}">${falt}</b><span>Con faltante</span></div>
+  <div class="stat"><b>${sinIng}</b><span>Sin ingresar</span></div>`;
+    const L = [...ids].sort((a, b) => a - b);
+    $("skAlert").innerHTML = falt ? `<p class="flag skalert">${falt} ${falt === 1 ? "producto con faltante afecta" : "productos con faltante afectan"} ${L.length} ${L.length === 1 ? "pedido" : "pedidos"} (${esc(L.map((i) => "#" + i).join(", "))}). <a href="#confirmar">Resolver en Confirmar</a></p>` : "";
+    const dirty2 = skDirty(), off = skInvalid() || !dirty2;
+    $("skSave").disabled = off;
+    $("skSave").style.opacity = off ? ".5" : "";
+    $("skUndo").disabled = !dirty2;
+    $("skUndo").style.opacity = dirty2 ? "" : ".5";
+  }
+  function onStockSave() {
+    if (skInvalid()) return;
+    const r = getStock(sk.fecha), items = skItems(), lines = diffStock(r ? r.items : {}, items);
+    if (!lines.length) return;
+    openModal(
+      `Confirmar stock del ${diaCorto(sk.fecha)}`,
+      `<table class="difftbl"><thead><tr><th>Producto</th><th>Antes</th><th>Después</th></tr></thead><tbody>${lines.map((l) => `<tr><td>${esc(l[1])}</td><td class="mut">${esc(l[2])}</td><td><b>${esc(l[3])}</b></td></tr>`).join("")}</tbody></table>
+   <p class="note">Solo informa faltantes: los pedidos no cambian de estado aquí (se resuelven en Confirmar).</p>`,
+      "Guardar stock",
+      () => {
+        const f = sk.fecha, ex = sk.extra;
+        saveStock(f, items, ROLES[S.role].person);
+        skInit(f, ex);
+        stock();
+        toast("Stock guardado");
+      }
+    );
+  }
+  var CF_PEND = ["Recibido", "Con faltante", "Modificado"];
+  var ruNum = (r) => parseInt(String(r).replace(/\D/g, ""), 10) || 0;
+  var cfDia = (f) => O.filter((o) => o.fecha === f && activo(o)).sort((a, b) => ruNum(a.ru) - ruNum(b.ru) || a.id - b.id);
+  var cfNum = (s) => /^\d+$/.test(String(s)) ? parseInt(s, 10) : NaN;
+  var cfConf = (o) => (cfs.v[o.id] || (cfs.v[o.id] = cfDe(o).map(String))).map(cfNum);
+  var cfValid = (o, c) => c.every((n, i) => Number.isInteger(n) && n >= 1 && n <= o.it[i][2]);
+  var cfDirty = (o, c) => JSON.stringify(c) !== JSON.stringify(cfDe(o));
+  var cfAlts = (it) => Object.entries(FAM).flatMap(([f, v]) => (v.grados.length ? v.grados.map((x) => x[0]) : [""]).map((g) => [f, g])).filter(([f, g]) => !(f === it[0] && g === it[1]) && unidad(f, g, 2) === unidad(it[0], it[1], 2));
+  var cfLin = (o, i) => (o.lin || {})[i];
+  var cfFaltIdx = (v) => v.L.map((x, i) => x.falta || x.sin ? i : -1).filter((i) => i >= 0);
+  var cfFaltTxt = (x) => x.sin ? "sin stock ingresado" : `faltan ${x.falta.toLocaleString("es-CL")}`;
+  function cfCheckFalta(o) {
+    if (o.st !== "Recibido") return;
+    const v = verificar(o), idx = cfFaltIdx(v);
+    if (!idx.length) return;
+    if (!Object.keys(stockEfectivo(o.fecha)).length) return;
+    o.st = "Con faltante";
+    hpush(o, "Falta stock: " + idx.map((i) => `${prod(o.it[i][0], o.it[i][1])} ${cfFaltTxt(v.L[i])}`).join("; "));
+    saveOrders();
+  }
+  function cfLlega(o, i, si) {
+    const v = verificar(o), x = v.L[i];
+    if (!x) return;
+    cfs.no = cfs.no || {};
+    const nos = (cfs.no[o.id] || []).filter((k) => k !== x.k);
+    if (si) {
+      o.esp = o.esp || {};
+      o.esp[x.k] = 1;
+      cfs.no[o.id] = nos;
+      hpush(o, `Llega fruta en el día: ${nombreStock(x.k)} · en espera`);
+    } else {
+      if (o.esp) delete o.esp[x.k];
+      cfs.no[o.id] = [...nos, x.k];
+      if (o.falta === "espera") delete o.falta;
+    }
+    if (cfFaltIdx(v).every((j) => (o.esp || {})[v.L[j].k])) o.falta = "espera";
+    else if (o.falta === "espera") delete o.falta;
+    saveOrders();
+    if (si) toast(`${nombreStock(x.k)}: en espera de fruta`);
+    confirmar();
+  }
+  function confirmar() {
+    if (!cfs) cfs = { fecha: tomorrow(getToday()), fil: "pend", sel: null, v: {} };
+    const sel = O.find((o) => o.id === cfs.sel && o.fecha === cfs.fecha && activo(o));
+    if (!sel) cfs.sel = null;
+    else cfCheckFalta(sel);
+    const dia = cfDia(cfs.fecha), nPend = dia.filter((o) => CF_PEND.includes(o.st)).length, nConf = dia.filter((o) => o.st === "Confirmado").length, nFalt = dia.filter((o) => o.st === "Con faltante").length;
+    const L = dia.filter((o) => cfs.fil === "todos" || (cfs.fil === "conf" ? o.st === "Confirmado" : CF_PEND.includes(o.st)));
+    const rutas2 = [...new Set(L.map((o) => o.ru))];
+    $("view").innerHTML = `<div class="cfpg">
+ <div class="head"><div><h1>Confirmar pedidos</h1><p>Despacho ${esc(diaCorto(cfs.fecha))} · ${nPend} por confirmar · ${nConf} confirmados · ${nFalt} con faltante</p></div>
+ <button type="button" class="btn" id="cfAll" ${nPend ? "" : 'disabled style="opacity:.5"'}>Confirmar todo</button></div>
+ <div class="filters" id="cfDays">${DIAS.map((d) => `<button type="button" class="chip" data-d="${esc(d.iso)}" aria-pressed="${d.iso === cfs.fecha}">${esc(d.label)}</button>`).join("")}</div>
+ <div class="filters" id="cfFil">${[["pend", "Por confirmar"], ["conf", "Confirmados"], ["todos", "Todos"]].map(([k, n]) => `<button type="button" class="chip" data-f="${k}" aria-pressed="${cfs.fil === k}">${n}</button>`).join("")}</div>
+ <div class="cfwrap">
+  <div class="cflist" id="cfList">${rutas2.length ? rutas2.map((r) => `<h3>${esc(r)}</h3>${L.filter((o) => o.ru === r).map((o) => `<button type="button" class="cfit" data-id="${o.id}" aria-current="${o.id === cfs.sel}"><span><b>#${o.id}</b> ${esc(o.cli)}<small>${esc(o.it.map((i) => `${prod(i[0], i[1])} × ${i[2]}`).join(" · "))}</small></span><span class="st" style="color:${ST[o.st]}">${esc(o.st)}</span></button>`).join("")}`).join("") : '<p class="empty">No hay pedidos con este filtro.</p>'}</div>
+  <section class="cfdet" id="cfDet">${sel ? cfDetHTML(sel) : '<div class="soon"><b>Elige un pedido</b>Toca un pedido de la lista para verificar su stock y confirmarlo.</div>'}</section>
+ </div></div>`;
+    $("cfAll").onclick = cfConfirmarTodo;
+    $("cfDays").querySelectorAll("[data-d]").forEach((b) => b.onclick = () => {
+      cfs.fecha = b.dataset.d;
+      cfs.sel = null;
+      confirmar();
+    });
+    $("cfFil").querySelectorAll("[data-f]").forEach((b) => b.onclick = () => {
+      cfs.fil = b.dataset.f;
+      confirmar();
+    });
+    $("cfList").querySelectorAll(".cfit").forEach((b) => b.onclick = () => {
+      cfs.sel = +b.dataset.id;
+      confirmar();
+      if (matchMedia("(max-width:760px)").matches) $("cfDet").scrollIntoView({ block: "start" });
+    });
+    if (sel) cfWire(sel);
+  }
+  function cfDetHTML(o) {
+    const c = cfConf(o), isC = o.st === "Confirmado", edit = !isC && o.falta === "respondido", v = verificar(o), dv = o.deriv || {}, rp = o.resp || {};
+    let blk = "";
+    if (isC) {
+    } else if (o.falta === "derivado") blk = `<p class="flag t blk">Esperando respuesta del asistente.<br>Tu mensaje · ${esc(dv.hr || "")}: ${esc(dv.msg || "")}</p>`;
+    else if (o.falta === "respondido") {
+      const hayF = cfFaltIdx(v).some((i) => cfLin(o, i) !== "menor");
+      blk = `<p class="flag t blk">Respuesta del asistente · ${esc(rp.hr || "")}: ${esc(rp.msg || "")}</p>
+  <div class="formbtns" style="margin-top:12px"><button type="button" class="chip" id="cfSust" ${hayF ? "" : 'disabled style="opacity:.5"'}>Registrar sustituto</button><button type="button" class="chip" id="cfMenor">Registrar menor cantidad</button></div>`;
+    } else if (o.st === "Con faltante" && cfFaltIdx(v).length) {
+      const idx = cfFaltIdx(v), esp = o.esp || {}, nos = (cfs.no || {})[o.id] || [], todos = idx.every((i) => esp[v.L[i].k]), vistos = /* @__PURE__ */ new Set();
+      blk = `<p class="flag blk">${todos ? 'En espera de fruta. Corrige el <a href="#stock">Stock diario</a> cuando llegue y se vuelve a verificar.' : "¿Llega fruta en el día? Responde por cada producto: que llegue uno no significa que lleguen todos."}</p>
+  <ul class="cfq">${idx.filter((i) => !vistos.has(v.L[i].k) && vistos.add(v.L[i].k)).map((i) => {
+        const x = v.L[i], det = `${esc(nombreStock(x.k))} · ${esc(cfFaltTxt(x))}`;
+        return esp[x.k] ? `<li><b>${det}</b> · <span class="note">llega hoy, en espera</span><div class="formbtns"><button type="button" class="chip cfNoL" data-i="${i}">Ya no llega</button></div></li>` : nos.includes(x.k) ? `<li><b>${det}</b> · <span class="note">no llega</span><div class="formbtns"><button type="button" class="chip cfEsp" data-i="${i}">Sí, llega hoy</button></div></li>` : `<li><b>${det}</b><div class="formbtns"><button type="button" class="chip cfEsp" data-i="${i}">Sí, llega hoy</button><button type="button" class="chip cfNoL" data-i="${i}">No</button></div></li>`;
+      }).join("")}</ul>
+  ${todos || nos.length ? '<div class="formbtns" style="margin-top:12px"><button type="button" class="btn" id="cfDerivar">Derivar al asistente</button></div>' : ""}`;
+    } else if (o.st === "Modificado" && cfFaltIdx(v).length) blk = `<p class="flag blk">El sustituto no tiene stock disponible. Ingresa o corrige el <a href="#stock">Stock diario</a> y se vuelve a verificar.</p>`;
+    return `<h2>Pedido #${o.id}</h2><p style="margin:4px 0 0">${esc(o.cli)} · ${esc(o.ru)} · <span class="st" style="color:${ST[o.st]}">${esc(o.st)}</span></p>
+ <h3>Líneas</h3>
+ <div class="scroll"><table class="stack"><thead><tr><th>Producto</th><th class="num">Pedida</th><th>Confirmada</th><th>Stock</th></tr></thead><tbody id="cfRows">${o.it.map((it, i) => `<tr data-i="${i}">
+  <td class="wide" data-l="Producto"><b>${esc(prod(it[0], it[1]))}</b></td>
+  <td class="num" data-l="Pedida">${it[2]} ${esc(unidad(it[0], it[1], it[2]))}</td>
+  <td data-l="Confirmada"><label class="itNwrap"><input class="skN cfN" type="number" min="1" max="${it[2]}" step="1" inputmode="numeric" aria-label="${esc("Confirmada " + prod(it[0], it[1]))}" value="${esc(cfs.v[o.id][i])}" ${edit && cfLin(o, i) !== "sust" ? "" : "disabled"}><span class="itU">${esc(unidad(it[0], it[1], 2))}</span></label></td>
+  <td class="r cfSk" data-l="Stock"></td></tr>`).join("")}</tbody></table></div>
+ ${blk}
+ ${isC ? '<p class="note">Pedido confirmado, listo para la hoja de ruta. Si se edita antes del corte vuelve a “Recibido”.</p>' : `<div class="formbtns"><button type="button" class="btn" id="cfOk">Confirmar pedido</button><span class="note" id="cfNote"></span></div>`}
+ <h3>Historial</h3><ul class="hist">${histDe(o).map((x) => `<li><time>${esc(x[0])}</time><span>${esc(x[1])} <span class="note">· ${esc(x[2])}</span></span></li>`).join("")}</ul>`;
+  }
+  function cfWire(o) {
+    $("cfRows").querySelectorAll(".cfN").forEach((inp) => inp.oninput = (e) => {
+      cfs.v[o.id][+e.target.closest("tr").dataset.i] = e.target.validity.badInput ? "x" : e.target.value.trim();
+      cfPaint(o);
+    });
+    if ($("cfOk")) $("cfOk").onclick = () => cfConfirmar(o);
+    $("cfDet").querySelectorAll(".cfEsp").forEach((b) => b.onclick = () => cfLlega(o, +b.dataset.i, true));
+    $("cfDet").querySelectorAll(".cfNoL").forEach((b) => b.onclick = () => cfLlega(o, +b.dataset.i, false));
+    if ($("cfDerivar")) $("cfDerivar").onclick = () => cfDerivarMsg(o);
+    if ($("cfMenor")) $("cfMenor").onclick = () => cfMenor(o);
+    if ($("cfSust")) $("cfSust").onclick = () => cfSustituto(o);
+    cfPaint(o);
+  }
+  function cfPaint(o) {
+    const c = cfConf(o), ok = cfValid(o, c), v = verificar(o, c.map((n) => Number.isInteger(n) ? n : 0)), dirty2 = cfDirty(o, c);
+    $("cfRows").querySelectorAll("tr[data-i]").forEach((tr) => {
+      const i = +tr.dataset.i, x = v.L[i], n = c[i];
+      tr.querySelector(".cfN").setAttribute("aria-invalid", Number.isInteger(n) && n <= o.it[i][2] ? "false" : "true");
+      tr.querySelector(".cfSk").innerHTML = x.sin ? `<span style="color:var(--amber)">Sin stock ingresado</span> · <a href="#stock">Ingresar</a>` : x.ok ? `<span style="color:var(--leaf)">OK · quedan ${esc(x.quedan.toLocaleString("es-CL"))}</span>` : `<span style="color:var(--red)">Faltan ${esc(x.falta.toLocaleString("es-CL"))} · quedan ${esc(x.quedan.toLocaleString("es-CL"))}</span>`;
+    });
+    if ($("cfMenor")) {
+      const m = ok && dirty2 && c.some((n, i) => n < o.it[i][2]);
+      $("cfMenor").disabled = !m;
+      $("cfMenor").style.opacity = m ? "" : ".5";
+    }
+    if (!$("cfOk")) return;
+    const esp = o.falta === "derivado";
+    const can = ok && v.ok && !dirty2 && !esp;
+    $("cfOk").disabled = !can;
+    $("cfOk").style.opacity = can ? "" : ".5";
+    $("cfNote").textContent = !ok ? "La cantidad confirmada debe ser un entero entre 1 y lo pedido." : esp ? "Esperando respuesta del asistente." : dirty2 ? "Registra la menor cantidad antes de confirmar." : v.sin ? "Falta ingresar el stock de algún producto." : v.falta ? "Stock insuficiente." : "";
+  }
+  function cfConfirmar(o) {
+    const c = cfConf(o);
+    if (!cfValid(o, c) || cfDirty(o, c) || o.falta === "derivado" || !verificar(o, c).ok) return;
+    openModal(
+      `Confirmar pedido #${o.id}`,
+      `<p class="note" style="margin-top:0">${esc(o.cli)} · ${esc(o.ru)}</p>
+  <table class="difftbl"><thead><tr><th>Producto</th><th>Pedida</th><th>Confirmada</th></tr></thead><tbody>${o.it.map((it, i) => `<tr><td>${esc(prod(it[0], it[1]))}</td><td class="mut">${it[2]} ${esc(unidad(it[0], it[1], it[2]))}</td><td><b>${c[i]} ${esc(unidad(it[0], it[1], c[i]))}</b></td></tr>`).join("")}</tbody></table>`,
+      "Confirmar",
+      () => {
+        const dif = o.it.map((it, i2) => c[i2] !== it[2] ? `${prod(it[0], it[1])} ${it[2]} → ${c[i2]} ${unidad(it[0], it[1], c[i2])}` : "").filter(Boolean);
+        o.st = "Confirmado";
+        o.cf = c;
+        delete o.falta;
+        delete o.deriv;
+        delete o.resp;
+        delete o.lin;
+        delete o.esp;
+        hpush(o, "Confirmado" + (dif.length ? " · " + dif.join("; ") : ""));
+        saveOrders();
+        const dia = cfDia(o.fecha), i = dia.findIndex((x) => x.id === o.id), nx = dia.slice(i + 1).concat(dia.slice(0, i)).find((x) => CF_PEND.includes(x.st));
+        cfs.sel = nx ? nx.id : null;
+        toast(`Pedido #${o.id} confirmado`);
+        confirmar();
+      }
+    );
+  }
+  function cfConfirmarTodo() {
+    const pend = cfDia(cfs.fecha).filter((o) => CF_PEND.includes(o.st)), p = planConfirmarTodo(pend);
+    const ids = (a) => a.map((o) => "#" + o.id).join(", ");
+    openModal(
+      `Confirmar todo · ${diaCorto(cfs.fecha)}`,
+      `${p.ok.length ? `<p>Se confirmarán <b>${p.ok.length}</b> ${p.ok.length === 1 ? "pedido" : "pedidos"} con las cantidades actuales: ${esc(ids(p.ok))}.</p>` : "<p>Ningún pedido tiene stock suficiente para confirmarse.</p>"}
+   ${p.no.length ? `<p class="flag blk">No se confirman ${p.no.length}: ${esc(p.no.map((x) => `#${x.o.id} ${x.deriv ? "esperando respuesta del asistente" : x.sin ? "sin stock ingresado" : "falta stock"}`).join(", "))}. Resuélvelos uno por uno.</p>` : ""}`,
+      p.ok.length ? "Confirmar todo" : "Entendido",
+      () => {
+        if (!p.ok.length) return;
+        p.ok.forEach((o) => {
+          o.cf = cfDe(o);
+          o.st = "Confirmado";
+          delete o.falta;
+          delete o.deriv;
+          delete o.resp;
+          delete o.lin;
+          delete o.esp;
+          delete cfs.v[o.id];
+          hpush(o, "Confirmado (confirmar todo)");
+        });
+        saveOrders();
+        if (p.ok.some((o) => o.id === cfs.sel)) cfs.sel = null;
+        toast(`${p.ok.length} ${p.ok.length === 1 ? "pedido confirmado" : "pedidos confirmados"}`);
+        confirmar();
+      }
+    );
+  }
+  function cfDerivarMsg(o) {
+    const v0 = verificar(o), fl = cfFaltIdx(v0).map((i) => `${prod(o.it[i][0], o.it[i][1])} (${cfFaltTxt(v0.L[i])})`);
+    openMensaje(
+      `Derivar al asistente · pedido #${o.id}`,
+      `<p class="note" style="margin-top:0">${esc(o.cli)}${fl.length ? ` · Falta: ${esc(fl.join(", "))}` : ""}</p>`,
+      "Mensaje para el asistente (sustituto propuesto o cantidad posible)",
+      "Ej. Propongo Plátano extra G2 en vez de G3 · Solo puedo enviar 140 cajas",
+      "Derivar al asistente",
+      (m) => {
+        o.falta = "derivado";
+        o.deriv = { msg: m, hr: getNow(), autor: ROLES[S.role].person };
+        hpush(o, "Derivado al asistente: " + m);
+        saveOrders();
+        if (cfs.no) delete cfs.no[o.id];
+        toast(`#${o.id} derivado al asistente`);
+        confirmar();
+      }
+    );
+  }
+  function cfMenor(o) {
+    const c = cfConf(o), antes = cfDe(o);
+    if (!cfValid(o, c) || !cfDirty(o, c) || o.falta !== "respondido") return;
+    const idx = o.it.map((it, i) => i).filter((i) => c[i] !== antes[i]);
+    if (idx.some((i) => cfLin(o, i) === "sust")) return;
+    const dif = idx.map((i) => `${prod(o.it[i][0], o.it[i][1])} ${antes[i]} → ${c[i]} ${unidad(o.it[i][0], o.it[i][1], c[i])}`);
+    o.lin = o.lin || {};
+    idx.forEach((i) => {
+      o.lin[i] = "menor";
+    });
+    o.cf = c;
+    o.st = "Con faltante";
+    delete o.falta;
+    hpush(o, "Menor cantidad: " + dif.join("; ") + " · acordado con cliente");
+    saveOrders();
+    toast(`Menor cantidad registrada en #${o.id}`);
+    confirmar();
+  }
+  function cfSustituto(o) {
+    const v = verificar(o), lin = cfFaltIdx(v).filter((i) => cfLin(o, i) !== "menor");
+    if (!lin.length || o.falta !== "respondido") return;
+    openModal(
+      `Registrar sustituto · pedido #${o.id}`,
+      `<p class="note" style="margin-top:0">Mismas unidades; la cantidad no cambia. Solo si el cliente aceptó (acordado con el asistente).</p>
+  ${lin.map((i) => `<label class="f">${esc(itemTxt(o.it[i]))}<select class="sbSel" data-i="${i}"><option value="">Sin cambio</option>${cfAlts(o.it[i]).map(([f, g]) => `<option value="${esc(f + "|" + g)}">${esc(prod(f, g))}</option>`).join("")}</select></label>`).join("")}`,
+      "Registrar sustituto",
+      () => {
+        const ch = [...document.querySelectorAll(".sbSel")].filter((s) => s.value).map((s) => [+s.dataset.i, ...s.value.split("|")]);
+        if (!ch.length) return;
+        o.lin = o.lin || {};
+        ch.forEach(([i, f, g]) => {
+          const antes = itemTxt(o.it[i]);
+          o.it[i] = [f, g, o.it[i][2]];
+          o.lin[i] = "sust";
+          hpush(o, `Sustituto: ${antes} → ${itemTxt(o.it[i])} · acordado con cliente`);
+        });
+        o.st = "Modificado";
+        delete o.falta;
+        saveOrders();
+        delete cfs.v[o.id];
+        toast(`Sustituto registrado en #${o.id}`);
+        confirmar();
+      }
+    );
+    const ok = $("mdOk"), sync = () => {
+      const v2 = [...document.querySelectorAll(".sbSel")].some((s) => s.value);
+      ok.disabled = !v2;
+      ok.style.opacity = v2 ? "" : ".5";
+    };
+    document.querySelectorAll(".sbSel").forEach((s) => s.onchange = sync);
+    sync();
+  }
+  function ruTot(L) {
+    let n = 0, kg = 0, u = 0;
+    L.forEach((o) => {
+      const c = cfDe(o);
+      o.it.forEach(([f, g], i) => {
+        n += c[i];
+        const m = medida(f, g, c[i]).valor;
+        if (f === "pina") u += m;
+        else kg += m;
+      });
+    });
+    return { n, kg, u };
+  }
+  function rutas() {
+    if (!rs) rs = { fecha: tomorrow(getToday()), err: null };
+    const f = rs.fecha, dia = O.filter((o) => o.fecha === f && activo(o)), asig = getAsig(f), pc = postCorte(f), err = rs.err;
+    rs.err = null;
+    const usado = {};
+    Object.entries(asig).forEach(([r, c]) => usado[c] = r);
+    const conCh = RUTAS.filter((r) => asig[r.id]).length, nConf = dia.filter((o) => o.st === "Confirmado").length, nPend = dia.length - nConf;
+    const sinCh = RUTAS.filter((r) => !asig[r.id] && dia.some((o) => o.ru === r.id)), fmt = (x) => x.toLocaleString("es-CL");
+    $("view").innerHTML = `<div class="rupg">
+ <div class="head"><div><h1>Asignar rutas</h1><p>Despacho ${esc(diaCorto(f))} · ${conCh} rutas con chofer · ${nPend} pedidos sin confirmar</p></div></div>
+ <div class="filters" id="ruDays">${DIAS.map((d) => `<button type="button" class="chip" data-d="${esc(d.iso)}" aria-pressed="${d.iso === f}">${esc(d.label)}</button>`).join("")}</div>
+ <div class="stats">
+  <div class="stat"><b>${conCh}</b><span>Rutas con chofer</span></div>
+  <div class="stat"><b style="${RUTAS.length - conCh ? "color:var(--red)" : ""}">${RUTAS.length - conCh}</b><span>Rutas sin chofer</span></div>
+  <div class="stat"><b>${nConf}</b><span>Pedidos confirmados</span></div>
+  <div class="stat"><b>${nPend}</b><span>Pedidos por confirmar</span></div>
+ </div>
+ ${sinCh.length ? `<p class="flag blk" style="margin:0 0 12px">${sinCh.length} ${sinCh.length === 1 ? "ruta" : "rutas"} sin chofer: no podrán generar hoja de ruta (${esc(sinCh.map((r) => r.id).join(", "))}).</p>` : ""}
+ ${pc ? `<p class="flag t blk" style="margin:0 0 12px">Pasado el corte (16:30): cada cambio se marca “${esc(PC_TXT)}”.</p>` : ""}
+ <div class="rgrid">${RUTAS.map((r) => {
+      const L = dia.filter((o) => o.ru === r.id).sort((a, b) => a.id - b.id), t = ruTot(L);
+      return `<section class="rcard" data-r="${esc(r.id)}">
+ <div class="rinfo">
+  <h3>${esc(r.id)} · ${esc(r.zona)}</h3>
+  <label class="f">Chofer<select class="rCh"><option value="">Sin chofer</option>${CHOFERES.map((c) => {
+        const en = usado[c.id], dis = en && en !== r.id;
+        return `<option value="${esc(c.id)}" ${asig[r.id] === c.id ? "selected" : ""} ${dis ? "disabled" : ""}>${esc(`${c.nombre} · ${c.tipo} · ${c.patente}${dis ? ` (en ${en})` : ""}`)}</option>`;
+      }).join("")}</select></label>
+  ${err && err.ruta === r.id ? `<p class="flag blk">${esc(err.msg)}</p>` : ""}
+  ${L.some((o) => o.postCorte) ? `<p class="flag t blk">${esc(PC_TXT)}</p>` : ""}
+  <p class="note">${L.length} ${L.length === 1 ? "pedido" : "pedidos"} · ${fmt(t.n)} cajas/bandejas${t.kg ? ` · ${fmt(t.kg)} kg` : ""}${t.u ? ` · ${fmt(t.u)} u piña` : ""}</p>
+ </div>
+ <div class="rpeds">${L.length ? `<ul class="rlist">${L.map((o) => `<li class="${o.st === "Confirmado" ? "" : "rpend"}"><span class="rtx"><b>#${o.id}</b> · ${esc(o.cli)}<small>${fmt(cfDe(o).reduce((a, b) => a + b, 0))} cajas/bandejas${o.st === "Confirmado" ? "" : " · Aún no confirmado"}${o.postCorte ? " · " + esc(PC_TXT) : ""}</small></span><div class="rpie"><span class="st" style="color:${ST[o.st]}">${esc(o.st)}</span><button type="button" class="chip rMv" data-id="${o.id}">Mover</button></div></li>`).join("")}</ul>` : '<p class="note">Sin pedidos para este día.</p>'}</div>
+ </section>`;
+    }).join("")}</div></div>`;
+    $("ruDays").querySelectorAll("[data-d]").forEach((b) => b.onclick = () => {
+      rs.fecha = b.dataset.d;
+      rutas();
+    });
+    $("view").querySelectorAll(".rCh").forEach((s) => s.onchange = (e) => onChofer(e.target.closest(".rcard").dataset.r, e.target.value));
+    $("view").querySelectorAll(".rMv").forEach((b) => b.onclick = () => onMover(+b.dataset.id));
+  }
+  function onChofer(ruta, chId) {
+    const f = rs.fecha, r = setChofer(f, ruta, chId);
+    if (!r.ok) {
+      rs.err = { ruta, msg: r.error };
+      rutas();
+      return;
+    }
+    const nom = (id) => (CHOFERES.find((c) => c.id === id) || { nombre: "sin chofer" }).nombre, pc = postCorte(f);
+    O.filter((o) => o.fecha === f && o.ru === ruta && activo(o)).forEach((o) => {
+      if (pc) o.postCorte = 1;
+      hpush(o, `Chofer ${ruta}: ${nom(r.antes)} → ${nom(chId)}${pc ? " · " + PC_TXT : ""}`);
+    });
+    saveOrders();
+    toast(chId ? `${nom(chId)} asignado a ${ruta}` : `${ruta} queda sin chofer`);
+    rutas();
+  }
+  function onMover(id) {
+    const o = O.find((x) => x.id === id);
+    if (!o || o.st === "Despachado") return;
+    openModal(
+      `Mover pedido #${o.id}`,
+      `<p class="note" style="margin-top:0">${esc(o.cli)} · ahora en ${esc(o.ru)}</p>
+  <label class="f">Ruta destino<select id="mvRu">${RUTAS.filter((r) => r.id !== o.ru).map((r) => `<option value="${esc(r.id)}">${esc(r.id + " · " + r.zona)}</option>`).join("")}</select></label>
+  <label class="f">Motivo <span style="color:var(--red)">*</span><input id="mvMot" placeholder="Por qué se mueve el pedido"></label>
+  ${postCorte(o.fecha) ? `<p class="flag t blk">Pasado el corte: se marcará “${esc(PC_TXT)}”.</p>` : ""}`,
+      "Mover",
+      () => {
+        const r = moverPedido(o.id, $("mvRu").value, ROLES[S.role].person, $("mvMot").value);
+        if (!r.ok) {
+          toast(r.error);
+          return;
+        }
+        saveOrders();
+        toast(`Pedido #${o.id} movido a ${o.ru}`);
+        rutas();
+      }
+    );
+    const ok = $("mdOk"), sync = () => {
+      const v = !!$("mvMot").value.trim();
+      ok.disabled = !v;
+      ok.style.opacity = v ? "" : ".5";
+    };
+    $("mvMot").oninput = sync;
+    sync();
+    $("mvMot").focus();
+  }
+  var totTxt = (t) => `${t.n.toLocaleString("es-CL")} cajas/bandejas${t.kg ? ` · ${t.kg.toLocaleString("es-CL")} kg` : ""}${t.u ? ` · ${t.u.toLocaleString("es-CL")} u piña` : ""}`;
+  var hjPuede = (o, r, vig) => S.role === DESPACHADOR && despachable(o) && vig[o.id] && vig[o.id].ruta === r;
+  var hjUndo = (o) => S.role === DESPACHADOR && o && o.st === "Despachado" && o.fecha === getToday() ? ` <button type="button" class="chip hjUndo" data-id="${o.id}">Deshacer</button>` : "";
+  function hoja() {
+    if (!hs) hs = { fecha: tomorrow(getToday()), sel: null };
+    const f = hs.fecha, H = getHoja(f), vig = vigente(f), prev = H ? null : armarHoja(f), pend = pendientes(f), camb = H ? cambiosPendientes(f) : [];
+    const enRuta = (r) => H ? Object.values(vig).filter((v) => v.ruta === r).length : prev[r] ? prev[r].pedidos.length : 0;
+    const adRuta = (r) => H ? H.adendas.filter((a) => a.cambios.some((c) => c.ruta === r || c.de === r)).length : 0;
+    const nPed = RUTAS.reduce((a, r) => a + enRuta(r.id), 0), nRu = RUTAS.filter((r) => enRuta(r.id)).length;
+    if (!hs.sel) hs.sel = (RUTAS.find((r) => enRuta(r.id)) || RUTAS[0]).id;
+    $("view").innerHTML = `<div class="hjpg">
+ <div class="head"><div><h1>Hoja de ruta</h1><p>Despacho ${esc(diaCorto(f))} · ${nRu} rutas · ${nPed} pedidos confirmados</p></div></div>
+ <div class="filters" id="hjDays">${DIAS.map((d) => `<button type="button" class="chip" data-d="${esc(d.iso)}" aria-pressed="${d.iso === f}">${esc(d.label)}</button>`).join("")}</div>
+ <div class="hjbar"><span>${H ? `Versión base generada ${esc(H.base.hr)} por ${esc(H.base.autor)} · ${H.adendas.length} ${H.adendas.length === 1 ? "adenda" : "adendas"}` : "Sin versión base"}</span>
+  ${!H && S.role === GENERADOR_BASE ? `${pastCutoff() ? "" : '<span class="note">Disponible desde las 16:31</span>'}<button type="button" class="btn" id="hjBase" ${pastCutoff() ? "" : 'disabled style="opacity:.5"'}>Generar versión base</button>` : ""}
+  ${!H && S.role !== GENERADOR_BASE ? '<span class="note">La versión base la genera el jefe de patio al corte</span>' : ""}
+  <button type="button" class="chip" id="hjPrint">Imprimir / PDF</button></div>
+ ${pend.length ? `<div class="flag t blk hjpend"><b>${pend.length} ${pend.length === 1 ? "pedido no entra" : "pedidos no entran"} en la versión base</b><br>${pend.map((x) => `#${x.o.id} ${esc(x.o.cli)} · ${esc(x.motivo)}`).join("<br>")}</div>` : ""}
+ <div class="hjwrap">
+  <nav class="hjlist" id="hjList" aria-label="Rutas">${RUTAS.map((r) => {
+      const ch = choferDe(f, r.id), n = enRuta(r.id), a = adRuta(r.id);
+      return `<button type="button" class="hjru ${ch ? "" : "sin"}" data-r="${esc(r.id)}" aria-current="${r.id === hs.sel}"><b>${esc(r.id)}</b> · ${esc(r.zona)}<small>${esc(ch ? ch.nombre : "Sin chofer")} · ${n} ${n === 1 ? "pedido" : "pedidos"} · ${a} ${a === 1 ? "adenda" : "adendas"}</small></button>`;
+    }).join("")}</nav>
+  <article class="hjdoc" id="hjDoc">${hjDocHTML(f, H, hs.sel, prev, vig)}</article>
+  <aside class="hjside">
+   <h3>Cambios después del corte</h3>
+   ${H ? camb.length ? `<ul class="hist">${camb.map((c) => `<li><time>${esc(c.ruta)}</time><span>${esc(c.texto)}</span></li>`).join("")}</ul>` : '<p class="note">Sin cambios pendientes.</p>' : '<p class="note">Se calculan después de generar la versión base.</p>'}
+   ${H && S.role === EMISOR_ADENDA ? `<button type="button" class="btn" id="hjAd" ${camb.length ? "" : 'disabled style="opacity:.5"'}>Emitir adenda N°${H.adendas.length + 1}</button>` : ""}
+   ${H && S.role !== EMISOR_ADENDA && camb.length ? '<p class="note">La adenda la emite el asistente.</p>' : ""}
+   <h3>Historial de versiones</h3>
+   ${H ? `<ul class="hist"><li><time>${esc(H.base.hr)}</time><span>Versión base <span class="note">· ${esc(H.base.autor)}</span></span></li>${H.adendas.map((a) => `<li><time>${esc(a.hr)}</time><span>Adenda N°${a.n} · ${a.cambios.length} ${a.cambios.length === 1 ? "cambio" : "cambios"} <span class="note">· ${esc(a.autor)}</span></span></li>`).join("")}</ul>` : '<p class="note">Aún no hay versiones.</p>'}
+  </aside>
+ </div></div>`;
+    $("hjDays").querySelectorAll("[data-d]").forEach((b) => b.onclick = () => {
+      hs.fecha = b.dataset.d;
+      hs.sel = null;
+      hoja();
+    });
+    $("hjList").querySelectorAll(".hjru").forEach((b) => b.onclick = () => {
+      hs.sel = b.dataset.r;
+      hoja();
+      if (matchMedia("(max-width:760px)").matches) $("hjDoc").scrollIntoView({ block: "start" });
+    });
+    $("hjPrint").onclick = () => window.print();
+    if ($("hjBase")) $("hjBase").onclick = onGenerarBase;
+    if ($("hjAd")) $("hjAd").onclick = onAdenda;
+    if ($("hjDespAll")) $("hjDespAll").onclick = onDespacharRuta;
+    $("hjDoc").querySelectorAll(".hjDesp").forEach((b) => b.onclick = () => onDespachar(+b.dataset.id));
+    $("hjDoc").querySelectorAll(".hjUndo").forEach((b) => b.onclick = () => onDeshacer(+b.dataset.id));
+  }
+  function hjDocHTML(f, H, r, prev, vig) {
+    const ru = RUTAS.find((x) => x.id === r), hb = H ? H.base.rutas[r] || { chofer: null, pedidos: [] } : prev[r] || { chofer: null, pedidos: [] };
+    const ch = hb.chofer || choferDe(f, r), t = ruTot(hb.pedidos);
+    const ads = H ? H.adendas.map((a) => ({ ...a, cambios: a.cambios.filter((c) => c.ruta === r || c.de === r) })).filter((a) => a.cambios.length) : [];
+    const nDesp = O.filter((o) => hjPuede(o, r, vig)).length;
+    const row = (p) => {
+      const o = O.find((x) => x.id === p.id), st = o ? o.st : p.st;
+      return `<tr>
+  <td class="id" data-l="#">#${p.id}</td>
+  <td class="wide" data-l="Cliente"><b>${esc(p.cli)}</b></td>
+  <td class="prod wide" data-l="Productos">${p.it.map((i) => esc(prod(i[0], i[1]))).join("<br>")}</td>
+  <td class="num" data-l="Cant. confirmada">${p.it.map((i, k) => `${p.cf[k]} ${esc(unidad(i[0], i[1], p.cf[k]))}`).join("<br>")}</td>
+  <td data-l="Estado"><span class="st" style="color:${ST[st]}">${esc(st)}</span></td>
+  <td class="r" data-l="Despacho">${hjPuede(o, r, vig) ? `<button type="button" class="chip hjDesp" data-id="${p.id}">Despachado</button>` : st === "Despachado" ? `<span class="note">Despachado</span>${hjUndo(o)}` : "—"}</td></tr>`;
+    };
+    return `<div class="hjdhead"><div>
+  <span class="note">${H ? `Versión base · ${esc(H.base.hr)} · ${esc(H.base.autor)}` : `Vista previa${pastCutoff() ? "" : " · Disponible desde las 16:31"}`}</span>
+  <h2>${esc(r)} · ${esc(ru.zona)}</h2>
+  <p>${ch ? `Chofer: ${esc(ch.nombre)} · ${esc(ch.patente)} (${esc(ch.tipo)})` : '<span style="color:var(--red)">Sin chofer asignado</span>'} · Salida 07:00 · ${esc(diaCorto(f))}</p>
+  <p class="note">${hb.pedidos.length} ${hb.pedidos.length === 1 ? "pedido" : "pedidos"} · ${esc(totTxt(t))}</p></div>
+  ${H && S.role === DESPACHADOR && f === getToday() && getNowMinutes() >= SALIDA_MIN ? `<button type="button" class="btn" id="hjDespAll" ${nDesp ? "" : 'disabled style="opacity:.5"'}>Despachar ruta completa</button>` : ""}</div>
+ <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Cliente</th><th>Productos</th><th class="num">Cant. confirmada</th><th>Estado</th><th>Despacho</th></tr></thead>
+ <tbody>${hb.pedidos.length ? hb.pedidos.map(row).join("") : `<tr><td colspan="6" class="empty">${ch ? "Sin pedidos confirmados en esta ruta." : "Ruta sin chofer: no genera hoja de ruta."}</td></tr>`}</tbody></table></div>
+ ${H ? `<h3>Adendas de esta ruta</h3>${ads.length ? ads.map((a) => `<div class="hjad"><b>Adenda N°${a.n}</b> <span class="note">${esc(a.hr)} · ${esc(a.autor)}</span><ul>${a.cambios.map((c) => {
+      const o = O.find((x) => x.id === c.id);
+      const nueva = (c.tipo === "alta" || c.tipo === "mov") && c.ruta === r;
+      return `<li>${esc(c.texto)}${nueva && hjPuede(o, r, vig) ? ` <button type="button" class="chip hjDesp" data-id="${c.id}">Despachado</button>` : nueva && o && o.st === "Despachado" ? hjUndo(o) : ""}</li>`;
+    }).join("")}</ul></div>`).join("") : '<p class="note">Sin adendas para esta ruta.</p>'}` : ""}`;
+  }
+  function onGenerarBase() {
+    const f = hs.fecha;
+    if (!pastCutoff() || getHoja(f)) return;
+    const R = armarHoja(f), p = pendientes(f);
+    openModal(
+      `Generar versión base · ${diaCorto(f)}`,
+      `${Object.keys(R).length ? `<table class="difftbl"><thead><tr><th>Ruta</th><th>Chofer</th><th>Pedidos</th><th>Total</th></tr></thead><tbody>${Object.entries(R).map(([r, x]) => `<tr><td>${esc(r)}</td><td>${esc(x.chofer.nombre)}</td><td>${x.pedidos.length}</td><td>${esc(totTxt(ruTot(x.pedidos)))}</td></tr>`).join("")}</tbody></table>` : "<p>No hay pedidos confirmados en rutas con chofer para este día.</p>"}
+   ${p.length ? `<p class="flag t blk">${p.length} ${p.length === 1 ? "pedido no entra" : "pedidos no entran"} (sin confirmar o ruta sin chofer).</p>` : ""}
+   <p class="note">La versión base no se modifica después: los cambios entran por adenda numerada.</p>`,
+      "Generar versión base",
+      () => {
+        const r = generarBase(f, ROLES[S.role].person);
+        if (!r.ok) {
+          toast(r.error);
+          return;
+        }
+        saveOrders();
+        toast("Versión base generada");
+        hoja();
+      }
+    );
+  }
+  function onAdenda() {
+    const f = hs.fecha, H = getHoja(f), C = cambiosPendientes(f);
+    if (!H || !C.length) return;
+    openModal(
+      `Emitir adenda N°${H.adendas.length + 1} · ${diaCorto(f)}`,
+      `<ul class="hist">${C.map((c) => `<li><time>${esc(c.ruta)}</time><span>${esc(c.texto)}</span></li>`).join("")}</ul>
+   <p class="note">La versión base no cambia: la adenda se agrega a la hoja de cada ruta afectada.</p>`,
+      "Emitir adenda",
+      () => {
+        const r = emitirAdenda(f, ROLES[S.role].person);
+        if (!r.ok) {
+          toast(r.error);
+          return;
+        }
+        saveOrders();
+        toast(`Adenda N°${r.n} emitida`);
+        hoja();
+      }
+    );
+  }
+  function onDespachar(id) {
+    const o = O.find((x) => x.id === id);
+    if (!o || !despachable(o)) return;
+    openModal(
+      `Despachar pedido #${o.id}`,
+      `<p style="margin-top:0">${esc(o.cli)} · ${esc(o.ru)}</p><p class="note">Queda registrado como Despachado a las ${esc(getNow())}.</p>`,
+      "Despachado",
+      () => {
+        const r = despachar(o.id, ROLES[S.role].person);
+        if (!r.ok) {
+          toast(r.error);
+          return;
+        }
+        saveOrders();
+        toast(`Pedido #${o.id} despachado`);
+        hoja();
+      }
+    );
+  }
+  function onDeshacer(id) {
+    const o = O.find((x) => x.id === id);
+    if (!o || o.st !== "Despachado") return;
+    openMotivo(
+      `Deshacer despacho · pedido #${o.id}`,
+      `<p style="margin-top:0">${esc(o.cli)} · ${esc(o.ru)}</p><p class="note">El pedido vuelve a “Confirmado” y se puede despachar de nuevo.</p>`,
+      "Deshacer despacho",
+      (m) => {
+        const r = deshacerDespacho(o.id, ROLES[S.role].person, m);
+        if (!r.ok) {
+          toast(r.error);
+          return;
+        }
+        saveOrders();
+        toast(`Despacho de #${o.id} deshecho`);
+        hoja();
+      }
+    );
+  }
+  function onDespacharRuta() {
+    const r = hs.sel, vig = vigente(hs.fecha), L = O.filter((o) => hjPuede(o, r, vig)).sort((a, b) => a.id - b.id);
+    if (!L.length) return;
+    openModal(
+      `Despachar ${r} completa`,
+      `<p style="margin-top:0">Se marcarán como Despachado ${L.length} ${L.length === 1 ? "pedido" : "pedidos"}: ${esc(L.map((o) => "#" + o.id).join(", "))}.</p><p class="note">Hora de registro: ${esc(getNow())}.</p>`,
+      "Despachar ruta",
+      () => {
+        L.forEach((o) => despachar(o.id, ROLES[S.role].person));
+        saveOrders();
+        toast(`${r}: ${L.length} ${L.length === 1 ? "pedido despachado" : "pedidos despachados"}`);
+        hoja();
+      }
+    );
+  }
+  function openModal(title, bodyHTML, okLabel, onOk) {
+    let m = $("modal");
+    if (!m) {
+      m = document.createElement("div");
+      m.id = "modal";
+      m.className = "scrim";
+      document.body.appendChild(m);
+    }
+    m.innerHTML = `<div class="dialog" role="dialog" aria-modal="true"><h2>${esc(title)}</h2>${bodyHTML}
+  <div class="formbtns"><button class="btn" id="mdOk">${esc(okLabel)}</button><button class="chip" id="mdBack">Volver</button></div></div>`;
+    m.hidden = false;
+    $("mdBack").onclick = closeModal;
+    $("mdOk").onclick = () => {
+      closeModal();
+      onOk();
+    };
+    m.onclick = (e) => {
+      if (e.target === m) closeModal();
+    };
+  }
+  function closeModal() {
+    const m = $("modal");
+    if (m) m.hidden = true;
+  }
+  function openMensaje(title, bodyHTML, label, ph, okLabel, onOk) {
+    openModal(
+      title,
+      `${bodyHTML}<label class="f">${esc(label)} <span class="req">*</span><textarea id="msTxt" rows="3" placeholder="${esc(ph)}"></textarea></label>`,
+      okLabel,
+      () => {
+        const m = $("msTxt").value.trim();
+        if (m) onOk(m);
+      }
+    );
+    const ok = $("mdOk"), sync = () => {
+      const v = !!$("msTxt").value.trim();
+      ok.disabled = !v;
+      ok.style.opacity = v ? "" : ".5";
+    };
+    $("msTxt").oninput = sync;
+    sync();
+    $("msTxt").focus();
+  }
+  function openMotivo(title, bodyHTML, okLabel, onOk) {
+    openModal(
+      title,
+      `${bodyHTML}<label class="f">Motivo <span style="color:var(--red)">*</span><input id="mtMot" placeholder="Por qué se hace el cambio"></label>`,
+      okLabel,
+      () => {
+        const m = $("mtMot").value.trim();
+        if (m) onOk(m);
+      }
+    );
+    const ok = $("mdOk"), sync = () => {
+      const v = !!$("mtMot").value.trim();
+      ok.disabled = !v;
+      ok.style.opacity = v ? "" : ".5";
+    };
+    $("mtMot").oninput = sync;
+    sync();
+    $("mtMot").focus();
+  }
+  function toast(msg) {
+    let t = $("toast");
+    if (!t) {
+      t = document.createElement("div");
+      t.id = "toast";
+      t.className = "toast";
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => {
+      t.hidden = true;
+    }, 3200);
+  }
+  function simularPortal() {
+    if (O.some((o) => o.sim)) return null;
+    const hr = getNow(), oc10 = () => String(Math.floor(1e9 + Math.random() * 9e9));
+    let n = 0, m = 0;
+    SIM_PORTAL.forEach((s) => {
+      const oc = s.oc || oc10(), it = s.it.map((i) => [...i]), d = { id: null, cli: s.cli, fecha: s.fecha, oc, it };
+      if (findDuplicate(d)) {
+        m++;
+        return;
+      }
+      const id = nextId(), o = {
+        id,
+        cli: s.cli,
+        ch: "portal",
+        oc,
+        hr,
+        fecha: s.fecha,
+        st: "Recibido",
+        ru: rutaDe(s.cli),
+        it,
+        sim: 1,
+        raw: `Archivo: portal_OC_${oc}.xlsx (formato ${s.fmt})
+N° OC: ${oc}
+${it.map(([f, g, q]) => `${prod(f, g)} · ${q} ${unidad(f, g, q)}`).join("\n")}`
+      };
+      if (isLate(d)) o.late = 1;
+      HIST[id] = o._hist = [[hr, `Importado desde portal (formato ${s.fmt})`, "Sistema"]];
+      O.push(o);
+      n++;
+    });
+    saveOrders();
+    return { n, m };
+  }
+  function mountDemoClock() {
+    if ($("democlock")) {
+      $("democlock").hidden = false;
+      return;
+    }
+    const bar = document.createElement("div");
+    bar.id = "democlock";
+    bar.className = "democlock";
+    bar.innerHTML = `<span>Modo demo · día y hora simulados</span>
+  <select id="dcDay" aria-label="Día simulado">${DIAS.map((d) => `<option value="${d.iso}" ${d.iso === getToday() ? "selected" : ""}>${esc(DIA_NOM[d.iso])}</option>`).join("")}</select>
+  <input id="dcTime" type="time" value="${getNow()}">
+  <span class="note" id="dcState"></span>
+  <button class="chip" id="dcPortal" style="margin-left:auto">Simulación ingreso portal</button>
+  <button class="chip" id="dcReset">Reiniciar datos</button>`;
+    document.body.appendChild(bar);
+    const refresh = () => {
+      $("dcState").textContent = pastCutoff() ? "pasado el corte (16:30)" : "antes del corte (16:30)";
+    };
+    $("dcTime").onchange = (e) => {
+      setNow(e.target.value);
+      refresh();
+      if (!$("app").hidden) route();
+    };
+    $("dcDay").onchange = (e) => {
+      setToday(e.target.value);
+      refresh();
+      if (!$("app").hidden) route();
+    };
+    const portalBtn = () => {
+      const y = O.some((o) => o.sim);
+      $("dcPortal").disabled = y;
+      $("dcPortal").style.opacity = y ? ".5" : "";
+      $("dcPortal").title = y ? "Ya se simuló el ingreso (Reiniciar datos para repetir)" : "";
+    };
+    $("dcPortal").onclick = () => {
+      const r = simularPortal();
+      if (!r) return;
+      portalBtn();
+      const pl = (k, a, b) => `${k} ${k === 1 ? a : b}`;
+      toast(pl(r.n, "pedido importado", "pedidos importados") + (r.m ? " · " + pl(r.m, "duplicado no se guardó", "duplicados no se guardaron") : ""));
+      if (!$("app").hidden) route();
+    };
+    portalBtn();
+    $("dcReset").onclick = () => {
+      try {
+        localStorage.removeItem(LS_KEY);
+      } catch (e) {
+      }
+      resetStock();
+      resetAsig();
+      resetHojas();
+      location.reload();
+    };
+    refresh();
+  }
+  drawRoles();
+})();
+
+</script>
+
+</body>
+</html>
