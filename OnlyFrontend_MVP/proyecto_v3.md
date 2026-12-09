@@ -1,0 +1,33 @@
+proyecto_v3 — BananOS (Solemne 1 + Control 3 + Control 4 + Solemne 2 + MVP real)
+Fuente única para Kiro y para el informe. v3 = v2 + RF-06 nuevo + decisiones del MVP + estado real del código (estado_actual.md, 08-dic-2026). Grupo 04, APTC105/PTEC105, sección 103, docente Miguel Cochea Tomala. Solemne 2: mockup navegable + video 5–8 min + informe.
+
+1. Contexto y alcance
+Dusal Fruits & Co.: plátano (extra, granel, dedos), piña (calibres 6–16), barraganete. 50–70 pedidos/día (picos 100), 8 rutas desde 7:00, 7 camiones propios y 6 externos, corte 16:30. Canales: portal (3–4 variantes), correo (texto/PDF), WhatsApp (texto/imagen). Fuera de alcance: crear/optimizar rutas, facturación (Softland), comunicación y negociación con el cliente (fuera del sistema), inventario completo, cámaras, GPS, sucursales, administración de canales.
+
+2. Actores
+Jefe de patio (tablet): stock diario, confirma pedidos, registra sustituto o menor cantidad, genera la hoja de ruta base, registra despacho.
+Asistente comercial/operacional (PC): revisa importados, ingresa y edita pedidos (incl. tardíos), mantiene catálogos, asigna rutas y choferes, emite adendas, responde faltantes derivados tras acordarlos con el cliente.
+Chofer: recibe hoja base y adendas. Externos: portal, correo, WhatsApp Business. Cliente: no usa el sistema.
+3. Reglas de negocio
+RN-01 Pedidos del día siguiente hasta las 16:30; un pedido a las 16:30 entra en la base, desde 16:31 es tardío. RN-02 Tardío → adenda, no base. RN-03 Estados: Recibido, Con faltante, Modificado, Confirmado, Despachado; también Anulado (con motivo, mientras no esté despachado). Solo Confirmado → Despachado. RN-04 Con faltante = mismo producto, menor cantidad. Modificado = otro producto/grado/calibre, mismas unidades. No se mezclan en una línea. RN-05 Sustituto solo si el cliente aceptó; lo gestiona el asistente (de palabra, fuera del sistema). RN-06 Si falta stock, el jefe indica si llega en el día; si no, deriva al asistente. RN-07 El stock diario por producto lo registra y corrige solo el jefe de patio. RN-08 Despachado cuando sale físicamente (desde 7:00). RN-09 Base al corte; cambios posteriores solo como adendas numeradas. RN-10 Solo rutas y choferes existentes. RN-11 Sin duplicados (cliente, producto, grado, fecha de entrega).
+
+4. Requisitos funcionales (Solemne 2)
+RF-01 Importación portal (Must). RF-02 Captura correo/WhatsApp (Must). RF-03 Ingreso manual y tardío (Must). RF-04.1 Valida cliente, producto, grado, cantidad (≥1) y fecha; rechaza indicando el campo (Must). RF-04.2 Rechaza duplicado (Must). RF-04.3 BD única (Must). RF-04.4 Filtra por cliente, canal, fecha, ruta y estado (Must). RF-05 Modificación con historial: usuario, fecha/hora, antes y después (Should). RF-06 (nuevo) Registrar y corregir durante el día el stock por producto: plátano por familia, piña por calibre, barraganete; referencia para verificar y confirmar (Must). RF-07.1 Jefe registra cantidad confirmada y sustituto aceptado (Must). RF-07.2 Sistema asigna Con faltante o Modificado según lo registrado y Confirmado al confirmar (Must). RF-07.3 Despacho solo desde Confirmado (Must). RF-08 Alerta de faltante, ¿llega en el día?, derivación al asistente con mensaje obligatorio (Should). RF-09 Asignación a rutas/choferes existentes y catálogos (Should). RF-10 Hoja de ruta base al corte + adendas numeradas, exportable en PDF (Must).
+
+5. RNF (ISO 25010)
+01 ≤3 toques para confirmar. 02 70–100 pedidos/día, 95% <2 s. 03 autenticación, roles y auditoría. 04 L–V 8–17, sáb 8–13, respaldo diario, recuperación <4 h. 05 nueva variante = conector nuevo. 06 hoja <10 s con 70 pedidos. 07 aprende en <30 min. 08 HTTPS (Ley 19.628/21.719). 09 fallas de lectura a log y revisión manual. 10 Chrome/Safari, tablets Android/iOS.
+
+6. Casos de uso (diagrama sin cambios)
+CU-01 importar portal; CU-02 capturar por mensaje (CU-02.1 correo, CU-02.2 WhatsApp); CU-03 validar y almacenar (include de 01, 02, 04); CU-04 ingresar/editar (asistente); CU-05 stock (jefe); CU-06 confirmar (include CU-07, CU-09; extend CU-08, CU-13); CU-10 asignar ruta/chofer (asistente); CU-11 hoja de ruta (jefe; extend CU-12 adenda, asistente); CU-14 despacho (jefe; include CU-09); CU-15 consultar/filtrar. Flujo de faltante (CU-06): falta stock → Con faltante → ¿llega hoy? Sí: espera / No: "Derivar al asistente" con mensaje obligatorio (sustituto o cantidad posible) → asistente acuerda con el cliente y responde en el pedido (texto obligatorio, no edita) → jefe registra sustituto (Modificado) o menor cantidad (Con faltante) → Confirmar → Confirmado. State (C3): Recibido → Confirmado | Con faltante; Con faltante → Confirmado | Modificado; Modificado → Confirmado; Confirmado → Despachado.
+
+7. Arquitectura
+Objetivo (C3): capas (monolito modular), MVC en presentación, integración con Adapter + Factory Method, State para el pedido; FastAPI + PostgreSQL, Nginx, HTTPS. Mockup real: HTML + CSS + JS vanilla (ES Modules), sin backend; src/api/ simula los servicios (pedidos, stock, confirmar, rutas, hoja, clock) para reemplazarlos por fetch() a FastAPI. Reglas de código: Claude.md.
+
+8. Mockup real (estado_actual.md, 08-dic)
+Login con rol (asistente gRojas / jefe mTorres, demo). Pantallas: Bandeja (ambos; jefe solo consulta), Ingresar/editar (asistente), Stock (jefe), Confirmar (jefe, incl. "Confirmar todo"), Asignar rutas (asistente), Hoja de ruta (jefe: base, adendas, despacho, imprimir). Barra demo: día y hora simulados, simulación de portal (6 pedidos), reiniciar. Implementado: corte inclusivo 16:30, tardío marcado, edición bloqueada post-corte, stock por familia con saldo al día siguiente, faltante con derivación y respuesta, un chofer por ruta/día, base una vez desde 16:31, adendas numeradas, despacho solo Confirmado/hoy/≥07:00, deshacer despacho, Anulado, reprogramar.
+
+9. Diferencias abiertas código vs documento
+Decidido 9-dic: D1 el código RECHAZA duplicados por RN-11 o por misma OC del cliente; la regla OC se documenta como mejora (Tabla 14); D2 la adenda la emite el ASISTENTE (jefe: base y despacho); D3 Anulado, reprogramar y deshacer despacho se documentan en RN-03 y Mejoras. Pendientes: edición post-corte como adenda; "No es duplicado"; captura real y revisión manual; catálogos; BD, auth real y HTTPS.
+
+10. Calidad (C4)
+CP-01 15:00 válido → Recibido, en base. CP-02 cantidad 0 → rechazo. CP-03 16:30 → base. CP-04 16:31 con base → tardío, adenda. DEF-01 (≤16:30) y DEF-02 (cantidad 0) corregidos en el mockup (verificar CP-02). Configuración: documentos <ARTEFACTO>_BananOS_vX.Y; cambios a línea base por Jira, SM evalúa, PO aprueba (RF-06 nuevo requiere este registro).

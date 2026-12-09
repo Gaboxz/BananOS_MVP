@@ -18,13 +18,13 @@ const SCREENS=[
  {id:'stock',label:'Stock diario',roles:['patio'],cu:'CU-05',ready:true},
  {id:'confirmar',label:'Confirmar',roles:['patio'],cu:'CU-06, CU-08, CU-13',ready:true},
  {id:'rutas',label:'Asignar rutas',roles:['asis'],cu:'CU-10',ready:true},
- {id:'hoja',label:'Hoja de ruta',roles:['patio'],cu:'CU-11, CU-12, CU-14',ready:true}];
+ {id:'hoja',label:'Hoja de ruta',roles:['asis','patio'],cu:'CU-11, CU-12, CU-14',ready:true}];
 
 // --- Roles de las acciones de Hoja de ruta (CU-11 / CU-12 / CU-14) ----
-// El asistente comercial no ve la Hoja de ruta: todas las acciones quedan en el jefe de patio.
-// Cambia estas constantes (y roles de 'hoja' en SCREENS) si se reparten distinto.
+// Ambos roles ven la Hoja de ruta; cada acción la hace un solo rol (Solemne 2, D2):
+// el jefe de patio genera la base y despacha; el asistente emite las adendas.
 const GENERADOR_BASE='patio';   // Generar versión base (CU-11)
-const EMISOR_ADENDA='patio';    // Emitir adenda numerada (CU-12)
+const EMISOR_ADENDA='asis';     // Emitir adenda numerada (CU-12)
 const DESPACHADOR='patio';      // Marcar Despachado (CU-14)
 
 const CH={portal:{n:'Portal',c:'var(--blue)'},correo:{n:'Correo',c:'var(--amber)'},wa:{n:'WhatsApp',c:'var(--wa)'},manual:{n:'Manual',c:'var(--mut)'},tel:{n:'Teléfono',c:'var(--mut)'}};
@@ -129,7 +129,7 @@ const O=[
  {id:1045,cli:'Comercial Las Palmas (Lo Valledor)',ch:'wa',hr:'12:18',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 8',it:[['pina','8',40]],raw:'+56 9 5555 0456 · 12:18\n"Hola, 40 bandejas de piña calibre 8 para mañana"\n(foto adjunta: nota escrita a mano)'},
  {id:1046,cli:'Supermercado El Trébol (Ñuñoa)',ch:'correo',hr:'13:02',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 4',it:[['pex','2',25],['pina','7',8]],raw:'De: compras@eltrebol.example\nAsunto: Pedido semana 49 – Ñuñoa\n\nEstimados, adjunto pedido para el martes:\n- Plátano extra grado 2: 25 cajas\n- Piña calibre 7: 8 bandejas\nSaludos, Paula R.'},
  {id:1047,cli:'CD Mercamax Lo Aguirre',ch:'correo',hr:'13:45',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 2',it:[['pex','3',180],['pina','10',60]],raw:'De: abastecimiento@mercamax.example\nAsunto: OC 44902\nAdjunto: OC_44902.pdf (leído con pdfplumber)\n\nPLATANO EXTRA G3 180 CJ · PIÑA CALIBRE 10 60 CJ'},
- {id:1048,cli:'SuperAhorro Maipú (local 14)',ch:'portal',oc:'3918405726',hr:'14:10',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 3',it:[['pex','3',60]],dup:1041,raw:'Archivo: pedidos_superahorro_0112_v2.xlsx (formato B) · archivo subido de nuevo\nN° OC: 3918405726\nFila 7 · LOCAL 14 · COD 10021 PLATANO EXTRA G3 · 60 CJ'},
+ {id:1048,cli:'SuperAhorro Maipú (local 14)',ch:'portal',oc:'7385021946',hr:'14:10',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 3',it:[['pex','2',60]],raw:'Archivo: pedidos_superahorro_0112_v2.xlsx (formato B)\nN° OC: 7385021946\nFila 7 · LOCAL 14 · COD 10020 PLATANO EXTRA G2 · 60 CJ'},
  {id:1049,cli:'Frutas Hnos. Rojas (La Vega)',ch:'manual',hr:'14:35',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 7',it:[['pgr','4',20]],raw:'Ingresado por Carla Valdés\nNota: pedido de palabra por teléfono.'},
  {id:1050,cli:'Minimarket La Esquina (Macul)',ch:'wa',hr:'15:20',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 6',it:[['ded','2',10],['barr','',5]],raw:'+56 9 5555 0789 · 15:20\n"10 de dedos grado 2 y 5 barraganete, gracias"'},
  {id:1051,cli:'Supermercado El Trébol (La Florida)',ch:'portal',oc:'6152987430',hr:'15:48',fecha:DEMO_MANANA,st:'Recibido',ru:'Ruta 5',it:[['pina','12',35]],raw:'Archivo: trebol_lf_0112.xls (formato A)\nN° OC: 6152987430\nPIÑA CALIBRE 12 · 35 CJ'},
@@ -153,13 +153,15 @@ const HIST={1043:[['10:05','Importado desde portal (formato D)','Sistema']],1045
 
 // --- Simulación de ingreso por portal (botón de la barra demo) -------
 // 6 pedidos de clientes de portal: 3 para mañana y 3 para pasado. Al simular se usan la hora
-// de la demo y una OC aleatoria de 10 dígitos. No comparten producto con pedidos del mismo
-// cliente y día (no generan duplicado).
+// de la demo y una OC aleatoria de 10 dígitos (salvo `oc`, que fija una OC existente).
+// Los duplicados se rechazan (RN-11, RF-04.2): 2 de los 6 lo son a propósito y NO se guardan:
+//  1º mismo cliente, fecha, producto y grado que #1041 (la cantidad no influye) → RN-11
+//  4º misma OC (5027713948) del mismo cliente que #1042, con otra fecha y producto → misma OC
 const SIM_PORTAL=[
- {cli:'SuperAhorro Maipú (local 14)',fecha:DEMO_MANANA,fmt:'B',it:[['pgr','4',30],['barr','',10]]},
+ {cli:'SuperAhorro Maipú (local 14)',fecha:DEMO_MANANA,fmt:'B',it:[['pex','3',40]]},
  {cli:'CD Mercamax Quilicura',fecha:DEMO_MANANA,fmt:'D',it:[['pina','16',20]]},
  {cli:'Supermercado El Trébol (La Florida)',fecha:DEMO_MANANA,fmt:'A',it:[['pex','2',40]]},
- {cli:'SuperAhorro Puente Alto (local 22)',fecha:DEMO_PASADO,fmt:'B',it:[['pex','3',50],['pina','7',10]]},
+ {cli:'SuperAhorro Puente Alto (local 22)',fecha:DEMO_PASADO,fmt:'B',oc:'5027713948',it:[['pina','8',20]]},
  {cli:'CD Mercamax Quilicura',fecha:DEMO_PASADO,fmt:'D',it:[['pex','3',200]]},
  {cli:'Supermercado El Trébol (La Florida)',fecha:DEMO_PASADO,fmt:'A',it:[['pina','12',25],['ded','2',12]]}];
 

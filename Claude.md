@@ -47,7 +47,7 @@ completo, GPS.
   - `confirmar.js`: disponible, verificación de stock por pedido, plan de "Confirmar todo".
   - `rutas.js`: chofer por ruta y día, mover pedido de ruta, marca post-corte.
   - `hoja.js`: hoja de ruta base, adendas, cambios pendientes, despacho y deshacer despacho.
-  - `pedidos.js`: ciclo de vida: activo, duplicado, anular, reprogramar, estado tras edición.
+  - `pedidos.js`: ciclo de vida: activo, duplicado (`esDuplicado`, se rechaza), anular, reprogramar, estado tras edición.
 - Regla: las funciones de `src/api` que cambian pedidos dejan historial, pero NO persisten;
   quien llama en `app.js` guarda con `saveOrders()`. Un módulo de `src/api` nunca importa `app.js`.
 
@@ -87,9 +87,11 @@ completo, GPS.
   | stock | Stock diario | patio |
   | confirmar | Confirmar pedidos | patio |
   | rutas | Asignar rutas | asis |
-  | hoja | Hoja de ruta | patio |
-- Acciones de Hoja de ruta por constante en `data.js`: `GENERADOR_BASE`, `EMISOR_ADENDA` y
-  `DESPACHADOR`, hoy todas 'patio'. Las acciones no permitidas al rol no se muestran.
+  | hoja | Hoja de ruta | asis, patio |
+- Hoja de ruta la ven asis y patio (una sola pantalla; las acciones se muestran u ocultan con `S.role`).
+  Acciones por constante en `data.js`: `GENERADOR_BASE='patio'` (genera la base), `EMISOR_ADENDA='asis'`
+  (emite la adenda) y `DESPACHADOR='patio'` (Despachado, "Despachar ruta completa", deshacer despacho).
+  Las acciones no permitidas al rol no se muestran. Imprimir / PDF e historial de versiones: ambos roles.
 - Nueva pantalla: `ready:true` en SCREENS, rama en `route()`, función de render con banner y
   cabecera estándar `.head` (h1 + p con el día; sin códigos CU en el texto).
 
@@ -112,7 +114,6 @@ Pedido (elemento de O):
   lin?,                       // {índice de línea: 'sust'|'menor'}: no mezclar ambas en una línea
   esp?,                       // {clave de stock: 1}: productos para los que "llega fruta hoy"
   raw?, obs?,                 // mensaje original / observación interna
-  dup?,                       // id del pedido del que es posible duplicado
   late?,                      // 1 = tardío, va en adenda
   postCorte?,                 // 1 = cambiado post-corte en Asignar rutas, irá en adenda
   sim?,                       // 1 = creado por "Simulación ingreso portal"
@@ -164,17 +165,22 @@ Ingresar / editar pedido (CU-04)
   El modal avisa el cambio de estado y el historial registra "Estado: X → Y".
 - La ruta solo vuelve a la del cliente si cambia el cliente (no deshace un "Mover").
 
-Duplicado (RN-11, regla vigente)
-- Hay posible duplicado solo si interviene portal o correo: ambos pedidos activos, mismo
-  cliente, al menos uno llegó por portal o correo, y además:
-  - misma OC, o
-  - misma fecha y al menos una línea con el mismo producto, grado y cantidad.
-- Es SOLO UNA ALERTA: Ingresar pedido muestra "Posible duplicado de #…" y deja guardar; el
-  pedido queda con `dup` y la etiqueta en la Bandeja.
-- La marca se quita sola cuando deja de cumplirse (anulado, despachado, cambió de fecha o ya no
-  coincide), con nota "Sistema" en el historial (`limpiarDuplicados`).
-- "No es duplicado" (asistente, drawer de la Bandeja, motivo obligatorio): quita la marca sin anular
-  ni cambiar el estado (`descartarDuplicado`); queda en el historial.
+Duplicado (RN-11, RF-04.2; Solemne 2, D1): SE RECHAZA, no se guarda
+- Una sola función, `esDuplicado(pedido)` en pedidos.js, devuelve `{id, motivo}` o `null`. Compara solo
+  contra OTROS pedidos activos (ni Anulado ni Despachado). Es duplicado si se cumple CUALQUIERA de:
+  - a) RN-11: mismo cliente, misma fecha de entrega y al menos una línea con el mismo producto y grado
+    (familia + grado; piña por calibre; barraganete sin grado). La cantidad no influye.
+    Motivo: "mismo cliente, producto, grado y fecha de entrega · RN-11".
+  - b) Misma OC: mismo cliente y misma OC, solo si ambos pedidos traen OC (portal o correo).
+    Motivo: "misma OC del cliente".
+- Ingresar / editar pedido: el panel de validación muestra en rojo "Duplicado de #id (motivo)" con
+  enlace al pedido, y Guardar queda deshabilitado hasta corregir cliente, fecha, producto/grado u OC, o
+  editar/anular el original. `commitSave` vuelve a validar antes de guardar. El formulario tiene el campo
+  "N° de orden de compra (opcional)" (10 dígitos).
+- Simulación de portal: un pedido duplicado NO se guarda; toast "N pedidos importados · M duplicados no
+  se guardaron". Los datos de ejemplo no contienen duplicados.
+- Reprogramar valida `esDuplicado` con la nueva fecha; si lo es, muestra el error y no reprograma.
+- Ya no existen pedidos duplicados guardados: no hay campo `dup`, marca en la Bandeja ni "No es duplicado".
 
 Editar, anular y reprogramar (drawer de la Bandeja, solo asis, motivo obligatorio; el jefe de patio
 ve la Bandeja y el detalle del pedido solo para consulta, sin esos botones)
@@ -230,6 +236,15 @@ Hoja de ruta (CU-11/12/14, solo patio)
 - Despachado (RN-03/08): solo Confirmados que están en la base o en una adenda, de hoy y desde
   las 07:00; también "Despachar ruta completa". Deshacer despacho: mismo día y con motivo,
   vuelve a Confirmado.
+- Permisos por rol dentro de la misma pantalla:
+  - Jefe de patio: "Generar versión base", "Despachado", "Despachar ruta completa", "Deshacer despacho".
+    NO ve "Emitir adenda" (ve la lista de cambios y la nota "La adenda la emite el asistente").
+  - Asistente: vista previa / base, pedidos que no entran, "Cambios después del corte" y "Emitir adenda
+    N°k" (CU-12). NO ve generar base ni despacho. Sin base ve "La versión base la genera el jefe de patio
+    al corte".
+  - Ambos: Imprimir / PDF e historial de versiones.
+- Bandeja del asistente: aviso "N cambios pendientes de adenda" con enlace a #hoja cuando hay cambios
+  después del corte sin emitir.
 - Imprimir / PDF con @media print: solo la hoja de la ruta seleccionada, en blanco y negro.
 
 ## 9. Interfaz y CSS
@@ -245,15 +260,14 @@ Hoja de ruta (CU-11/12/14, solo patio)
   Sin scroll horizontal: min-width:0 en hijos de grid.
 
 ## 10. Diferencias del MVP con proyecto_v2.md
-- Duplicado: v2 dice RN-11 / RF-04.2 "rechaza duplicado (cliente+producto+grado+fecha)". El MVP
-  usa la regla de la sección 8: solo portal o correo, por OC o por producto+grado+cantidad+fecha,
-  y solo alerta.
+- Duplicado: alineado con la Solemne 2 (D1). Se rechaza por RN-11 (cliente+producto+grado+fecha) o por
+  misma OC del cliente; la regla de OC es una mejora documentada.
 - Estados: v2 (State, C3) tiene 5 estados y transiciones cerradas. El MVP agrega Anulado,
   Reprogramar, Deshacer despacho y Confirmado → Recibido / Modificado / Con faltante al editar.
 - Stock: RF-06 ya está alineado con el MVP (plátano por familia sin grado, piña por calibre,
   barraganete; corregible todo el día). No hay diferencia pendiente.
-- Adendas: v2 asigna CU-12 al asistente; en el MVP el asistente no ve la Hoja de ruta y la adenda
-  la emite el jefe de patio (`EMISOR_ADENDA`).
+- Adendas: alineado con la Solemne 2 (D2). El asistente emite la adenda (CU-12); el jefe de patio
+  genera la base y despacha.
 - Edición post-corte: alineada con v2 (C4 CP-04, RN-09); el MVP la permite y el cambio entra por adenda.
 - Corte: alineado con v2 (C4, DEF-01 corregido). `pastCutoff()` usa `>`: a las 16:30 exactas el
   pedido aún entra en la base; es tardío y la base se puede generar desde las 16:31.

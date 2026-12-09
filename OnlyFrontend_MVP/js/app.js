@@ -8,7 +8,7 @@ import { nombreStock, unidadStock, filasStock, getStock, saveStock, asignado, di
 import { cfDe, verificar, planConfirmarTodo } from '../src/api/confirmar.js';
 import { PC_TXT, postCorte, getAsig, setChofer, choferDe, moverPedido, resetAsig } from '../src/api/rutas.js';
 import { SALIDA_MIN, getHoja, armarHoja, pendientes, vigente, cambiosPendientes, despachable, generarBase, emitirAdenda, despachar, deshacerDespacho, resetHojas } from '../src/api/hoja.js';
-import { activo, esDuplicado, limpiarDuplicados, descartarDuplicado, anular, reprogramar, estadoTrasEdicion } from '../src/api/pedidos.js';
+import { activo, esDuplicado, anular, reprogramar, estadoTrasEdicion } from '../src/api/pedidos.js';
 
 // --- Estado de la interfaz -------------------------------------------
 let S={role:'asis',f:{ch:'todos',st:'todos',ru:'todas',q:'',flag:''},fecha:DEMO_MANANA};
@@ -107,8 +107,6 @@ addEventListener('hashchange',()=>{if(!$('app').hidden)route()});
 // =====================================================================
 function bandeja(){
  const dia=S.fecha;
- // quita marcas de duplicado que ya no aplican (anulado, despachado o ya no coinciden)
- if(limpiarDuplicados())saveOrders();
  // los anulados se listan en la tabla pero no suman en el resumen
  const todos=O.filter(o=>o.fecha===dia),list=todos.filter(o=>o.st!=='Anulado'),nAnu=todos.length-list.length;
  // resumen fijo: plátano total (extra + granel + dedos), piña por calibre y barraganete
@@ -117,11 +115,14 @@ function bandeja(){
   ...FAM.pina.grados.map(([g])=>[prod('pina',g),sumF((f,x)=>f==='pina'&&x===g),unidad('pina',g,2)]),
   [prod('barr',''),sumF(f=>f==='barr'),'cajas']];
  const totCant=list.reduce((a,o)=>a+tot(o),0);
+ // quien emite la adenda (asistente) ve cuántos cambios después del corte esperan una adenda (D2)
+ const nAd=S.role===EMISOR_ADENDA?DIAS.reduce((a,d)=>a+cambiosPendientes(d.iso).length,0):0;
  const now=getNow();
  $('view').innerHTML=`
  <div class="head"><div><h1>Bandeja de pedidos</h1><p>Entrega ${esc(fechaLabel(dia))} · ${list.length} pedidos · ${totCant} cajas/bandejas${nAnu?` · ${nAnu} ${nAnu===1?'anulado':'anulados'}`:''}</p></div>
  <div class="daynav" id="daynav">${DIAS.map(d=>`<button class="chip" data-d="${d.iso}" aria-pressed="${d.iso===dia}">${esc(d.label)}</button>`).join('')}</div></div>
 
+ ${nAd?`<p class="flag t blk" style="margin:0 0 12px"><b>${nAd} ${nAd===1?'cambio pendiente':'cambios pendientes'} de adenda</b> · <a href="#hoja">Ver en Hoja de ruta</a></p>`:''}
  <div class="stats">
   ${prodStats.map(([n,c,u])=>`<div class="stat"><b>${esc(c.toLocaleString('es-CL'))}</b><span>${esc(n)} (${esc(u)})</span></div>`).join('')}
   ${(()=>{const n=list.filter(o=>o.falta==='derivado').length;return `<button type="button" class="stat" id="stDer" aria-pressed="${S.f.flag==='derivado'}"><b style="${n?'color:var(--red)':''}">${n}</b><span>Faltantes derivados</span></button>`})()}
@@ -142,7 +143,7 @@ function drawChips(){
  `<select id="fSt" aria-label="Estado"><option value="todos">Todos los estados</option>${Object.keys(ST).map(s=>`<option ${S.f.st===s?'selected':''}>${s}</option>`).join('')}</select>`+
  // filtro por ruta (RF-04)
  `<select id="fRu" aria-label="Ruta"><option value="todas">Todas las rutas</option>${RUTAS.map(r=>`<option value="${esc(r.id)}" ${S.f.ru===r.id?'selected':''}>${esc(r.id)}</option>`).join('')}</select>`+
- `<input id="fQ" type="search" placeholder="Buscar cliente o N°" value="${esc(S.f.q)}">`+(S.f.flag?`<button class="chip" aria-pressed="true" id="fFlag">${S.f.flag==='dup'?'Posible duplicado':S.f.flag==='derivado'?'Faltantes derivados':'Tardíos'} ✕</button>`:'');
+ `<input id="fQ" type="search" placeholder="Buscar cliente o N°" value="${esc(S.f.q)}">`+(S.f.flag?`<button class="chip" aria-pressed="true" id="fFlag">${S.f.flag==='derivado'?'Faltantes derivados':'Tardíos'} ✕</button>`:'');
  $('chips').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{S.f.ch=b.dataset.k;drawChips();drawRows()});
  $('fSt').onchange=e=>{S.f.st=e.target.value;drawRows()};
  $('fRu').onchange=e=>{S.f.ru=e.target.value;drawRows()};
@@ -155,7 +156,7 @@ function drawRows(){
  const L=O.filter(o=>o.fecha===S.fecha&&(S.f.ch==='todos'||o.ch===S.f.ch)&&(S.f.st==='todos'||o.st===S.f.st)&&(S.f.ru==='todas'||o.ru===S.f.ru)&&(!S.f.flag||(S.f.flag==='derivado'?o.falta==='derivado':o[S.f.flag]))&&(!q||o.cli.toLowerCase().includes(q)||String(o.id).includes(q)));
  $('rows').innerHTML=L.length?L.map(o=>`<tr data-id="${o.id}">
   <td class="id" data-l="N°">#${o.id}</td>
-  <td class="wide" data-l="Cliente" style="order:-1"><b>${esc(o.cli)}</b><br>${o.dup?`<span class="flag">Duplicado de #${o.dup}</span>`:''}${o.late?'<span class="flag t">Tardío · adenda</span>':''}${o.falta==='derivado'?`<span class="flag">${S.role==='asis'?'Derivado: responder':'Derivado: esperando respuesta'}</span>`:''}</td>
+  <td class="wide" data-l="Cliente" style="order:-1"><b>${esc(o.cli)}</b><br>${o.late?'<span class="flag t">Tardío · adenda</span>':''}${o.falta==='derivado'?`<span class="flag">${S.role==='asis'?'Derivado: responder':'Derivado: esperando respuesta'}</span>`:''}</td>
   <td data-l="Canal"><span class="ch"><i style="background:${CH[o.ch].c}"></i>${CH[o.ch].n}</span> <span class="note">${o.hr}</span></td>
   <td class="prod wide" data-l="Productos">${o.it.map(i=>`${esc(prod(i[0],i[1]))} × ${i[2]} ${esc(unidad(i[0],i[1],i[2]))}`).join('<br>')}</td>
   <td class="num" data-l="Cantidad">${tot(o)}</td>
@@ -196,7 +197,6 @@ function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
  $('drawer').innerHTML=`<button class="x" id="drX" aria-label="Cerrar">×</button>
  <span class="ch"><i style="background:${CH[o.ch].c}"></i>${CH[o.ch].n} · ${o.hr}</span>
  <h2>Pedido #${o.id}</h2><p style="margin:4px 0 0">${esc(o.cli)}</p>
- ${o.dup?`<p class="flag blk">Posible duplicado de #${o.dup}: mismo cliente y misma OC, o mismo producto, grado, cantidad y fecha. Revísalo.</p>`:''}
  ${o.late?`<p class="flag t" style="margin-top:10px">Llegó después del corte de 16:30. Irá en adenda.</p>`:''}
  ${faltaHTML(o)}
  ${o.raw?`<h3>Mensaje original</h3><div class="raw" style="--c:${CH[o.ch].c}">${esc(o.raw)}</div>`:''}
@@ -212,7 +212,6 @@ function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
   $('drRespTxt').oninput=sync;sync();$('drResp').onclick=()=>onResponder(o,$('drRespTxt').value.trim())}
  $('drawer').querySelectorAll('[data-rep]').forEach(b=>b.onclick=()=>onReprogramar(o,b.dataset.rep));
  if($('drAnu'))$('drAnu').onclick=()=>onAnular(o);
- if($('drNoDup'))$('drNoDup').onclick=()=>onNoDup(o);
 }
 
 // Reprogramar (día anterior / siguiente) y anular: solo pedidos activos (ni despachados ni anulados).
@@ -222,23 +221,15 @@ function accionesHTML(o){
  return `<div class="formbtns" style="margin-top:12px">
   ${prev?`<button type="button" class="chip" data-rep="${esc(prev)}">← Reprogramar al ${esc(diaCorto(prev))}</button>`:''}
   ${next?`<button type="button" class="chip" data-rep="${esc(next)}">Reprogramar al ${esc(diaCorto(next))} →</button>`:''}
-  ${o.dup?'<button type="button" class="chip" id="drNoDup">No es duplicado</button>':''}
   <button type="button" class="chip" id="drAnu" style="color:var(--red)">Anular pedido</button></div>`;
 }
-// Después de un cambio desde el drawer: limpia duplicados, guarda, repinta la Bandeja y reabre el pedido.
-function trasCambio(o,msg){limpiarDuplicados();saveOrders();toast(msg);bandeja();openOrder(o.id)}
+// Después de un cambio desde el drawer: guarda, repinta la Bandeja y reabre el pedido.
+function trasCambio(o,msg){saveOrders();toast(msg);bandeja();openOrder(o.id)}
 function onReprogramar(o,fecha){
  openMotivo(`Reprogramar pedido #${o.id}`,`<p style="margin-top:0">${esc(o.cli)}: ${esc(diaCorto(o.fecha))} → <b>${esc(diaCorto(fecha))}</b></p>
   <p class="note">El pedido vuelve a “Recibido” en el nuevo día y se debe confirmar de nuevo.</p>`,'Reprogramar',m=>{
   const r=reprogramar(o.id,fecha,ROLES[S.role].person,m);if(!r.ok){toast(r.error);return}
   trasCambio(o,`Pedido #${o.id} reprogramado al ${diaCorto(fecha)}`)});
-}
-// "No es duplicado": el asistente revisó la alerta y la descarta (motivo obligatorio); el pedido sigue igual.
-function onNoDup(o){
- openMotivo(`No es duplicado · pedido #${o.id}`,`<p style="margin-top:0">${esc(o.cli)} · se quita la marca “Duplicado de #${esc(o.dup)}”.</p>
-  <p class="note">El pedido no se anula ni cambia de estado.</p>`,'Quitar marca',m=>{
-  const r=descartarDuplicado(o.id,ROLES[S.role].person,m);if(!r.ok){toast(r.error);return}
-  trasCambio(o,`Marca de duplicado quitada de #${o.id}`)});
 }
 function onAnular(o){
  openMotivo(`Anular pedido #${o.id}`,`<p style="margin-top:0">${esc(o.cli)} · ${esc(diaCorto(o.fecha))}</p>
@@ -256,15 +247,15 @@ $('scrim').onclick=closeDr;addEventListener('keydown',e=>{if(e.key==='Escape'){i
 // Convierte un pedido existente en borrador editable.
 function orderToDraft(o){
  return {id:o.id,cli:o.cli,fecha:o.fecha,ch:o.ch,st:o.st,ru:o.ru,
-  it:o.it.map(i=>[i[0],i[1],i[2]]),obs:o.obs||'',motivo:'',
-  _orig:JSON.parse(JSON.stringify({cli:o.cli,fecha:o.fecha,it:o.it,obs:o.obs||''}))};
+  it:o.it.map(i=>[i[0],i[1],i[2]]),obs:o.obs||'',oc:o.oc||'',motivo:'',
+  _orig:JSON.parse(JSON.stringify({cli:o.cli,fecha:o.fecha,it:o.it,obs:o.obs||'',oc:o.oc||''}))};
 }
 // Grado inicial de una familia (primer grado disponible, o '' si no lleva).
 const gradoInicial=fam=>FAM[fam].grados.length?FAM[fam].grados[0][0]:'';
 // Borrador vacío para pedido nuevo.
 function newDraft(){
  return {id:null,cli:'',fecha:S.fecha===getToday()?tomorrow(getToday()):S.fecha,ch:'manual',st:'Recibido',
-  it:[['pex',gradoInicial('pex'),'']],obs:'',motivo:'',_orig:null};
+  it:[['pex',gradoInicial('pex'),'']],obs:'',oc:'',motivo:'',_orig:null};
 }
 
 function orderForm(){
@@ -287,6 +278,9 @@ function orderForm(){
      <select id="ofCh" ${editing?'disabled':''}>${['manual','tel'].concat(editing&&!['manual','tel'].includes(draft.ch)?[draft.ch]:[]).map(k=>`<option value="${k}" ${k===draft.ch?'selected':''}>${CH[k].n}</option>`).join('')}</select>
     </label>
    </div>
+   <label class="f">N° de orden de compra, OC (opcional)
+    <input id="ofOc" inputmode="numeric" maxlength="10" placeholder="10 dígitos" value="${esc(draft.oc||'')}">
+   </label>
 
    <h3>Productos</h3>
    <div id="ofItems"></div>
@@ -310,6 +304,7 @@ function orderForm(){
  $('ofCli').oninput=e=>{draft.cli=e.target.value;syncAndValidate()};
  $('ofFecha').onchange=e=>{draft.fecha=e.target.value;syncAndValidate()};
  if(!editing)$('ofCh').onchange=e=>{draft.ch=e.target.value;syncAndValidate()};
+ $('ofOc').oninput=e=>{draft.oc=e.target.value.trim();syncAndValidate()};
  $('ofObs').oninput=e=>{draft.obs=e.target.value;syncAndValidate()};
  if(editing)$('ofMot').oninput=e=>{draft.motivo=e.target.value;syncAndValidate()};
  $('ofSave').onclick=onSaveClick;
@@ -353,13 +348,10 @@ function drawItems(){
 // Normaliza ítems válidos (cantidad entero > 0).
 const validItems=it=>it.filter(i=>Number.isInteger(i[2])&&i[2]>0);
 
-// Busca posible duplicado (RN-11) del borrador con la regla de esDuplicado (pedidos.js):
-// mismo cliente, con portal o correo de por medio, y misma OC o mismo producto, grado,
-// cantidad y fecha. Devuelve el id o null. Es solo una alerta: no bloquea el guardado.
+// Duplicado del borrador (RN-11 o misma OC, esDuplicado en pedidos.js): devuelve {id, motivo} del pedido
+// con el que choca, o null. Los duplicados se RECHAZAN: bloquean el guardado (RF-04.2).
 function findDuplicate(d){
- const b={id:d.id,cli:d.cli,fecha:d.fecha,ch:d.ch,oc:d.oc,it:validItems(d.it),st:'Recibido'};
- const dup=O.find(o=>esDuplicado(b,o));
- return dup?dup.id:null;
+ return esDuplicado({id:d.id,cli:d.cli,fecha:d.fecha,oc:d.oc,it:validItems(d.it)});
 }
 
 // ¿Este guardado marca el pedido como tardío? (RN-01/RN-02)
@@ -368,7 +360,7 @@ function isLate(d){
  return d.id==null && pastCutoff() && d.fecha===tomorrow(getToday());
 }
 
-// Valida el borrador; devuelve {ok, errors[], dupId, late, cajas, ruta}.
+// Valida el borrador; devuelve {ok, errors[], dup, late, pc, cant, kgTotal, uniPina, ruta}.
 function validateDraft(d){
  const errors=[];
  if(!d.cli.trim())errors.push('Falta el cliente.');
@@ -378,8 +370,9 @@ function validateDraft(d){
  if(vi.length===0)errors.push('Agrega al menos un producto con cantidad (entero > 0).');
  if(d.it.some(i=>i[2]!==''&&(!Number.isInteger(i[2])||i[2]<1)))errors.push('La cantidad debe ser un entero mayor que 0.');
  if(d.id!=null&&!d.motivo.trim())errors.push('Al editar, el motivo del cambio es obligatorio.');
- // posible duplicado: solo alerta, no se agrega a errors (se puede guardar igual)
- const dupId=findDuplicate(d);
+ if(d.oc&&!/^\d{10}$/.test(d.oc))errors.push('La OC debe tener 10 dígitos.');
+ // duplicado (RN-11 / misma OC): se rechaza; '__DUP__' bloquea Guardar y el panel lo muestra aparte
+ const dup=findDuplicate(d);if(dup)errors.push('__DUP__');
  const cant=vi.reduce((a,i)=>a+i[2],0);                    // total cajas + bandejas
  const kgTotal=vi.reduce((a,i)=>a+(i[0]==='pina'?0:medida(i[0],i[1],i[2]).valor),0);
  const uniPina=vi.reduce((a,i)=>a+(i[0]==='pina'?medida(i[0],i[1],i[2]).valor:0),0);
@@ -387,21 +380,21 @@ function validateDraft(d){
  const ruta=d.id!=null&&d._orig&&d.cli===d._orig.cli?d.ru:rutaDe(d.cli);
  // editar un pedido de mañana después del corte: el cambio se marca y entra en la próxima adenda (RN-09)
  const pc=d.id!=null&&!!d._orig&&(postCorte(d._orig.fecha)||postCorte(d.fecha));
- return {ok:errors.length===0,errors,dupId,late:isLate(d),pc,cant,kgTotal,uniPina,ruta};
+ return {ok:errors.length===0,errors,dup,late:isLate(d),pc,cant,kgTotal,uniPina,ruta};
 }
 
 // Sincroniza el DOM con el borrador y pinta el panel de validación.
 let lastValid={ok:false};
 function syncAndValidate(){
  const v=validateDraft(draft);lastValid=v;
- const dupLink=v.dupId?`<p class="flag blk" style="margin-top:0">Posible duplicado de <a href="#" id="vDup">#${v.dupId}</a>: mismo cliente y misma OC, o mismo producto, grado, cantidad y fecha. Revísalo; igual puedes guardarlo.</p>`:'';
- const errs=v.errors;
+ const dupLink=v.dup?`<p class="flag blk" style="margin-top:0">Duplicado de <a href="#" id="vDup">#${v.dup.id}</a> (${esc(v.dup.motivo)}).<br>No se puede guardar: corrige el cliente, la fecha, el producto/grado o la OC, o edita o anula el pedido original.</p>`:'';
+ const errs=v.errors.filter(e=>e!=='__DUP__');
  $('ofValid').innerHTML=`
   <h3>Validación</h3>
   ${dupLink}
   ${v.late?`<p class="flag t">Tardío: se guardará marcado “Tardío · adenda”.</p>`:''}
   ${v.pc?`<p class="flag t blk">${esc(PC_TXT)}: el cambio entrará en la próxima adenda de la hoja de ruta.</p>`:''}
-  ${errs.length?`<ul class="vlist">${errs.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:`<p class="note" style="color:var(--leaf)">Todo listo para guardar.</p>`}
+  ${errs.length?`<ul class="vlist">${errs.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:v.dup?'':`<p class="note" style="color:var(--leaf)">Todo listo para guardar.</p>`}
   <h3>Resumen</h3>
   <dl class="kv">
    <dt>Cliente</dt><dd>${esc(draft.cli||'—')}</dd>
@@ -411,7 +404,7 @@ function syncAndValidate(){
    <dt>Unidades piña</dt><dd>${v.uniPina?v.uniPina.toLocaleString('es-CL')+' u':'—'}</dd>
    <dt>Ruta</dt><dd>${esc(v.ruta||'—')}</dd>
   </dl>`;
- if($('vDup'))$('vDup').onclick=e=>{e.preventDefault();const id=v.dupId;draft=null;location.hash='bandeja';setTimeout(()=>openOrder(id),0)};
+ if($('vDup'))$('vDup').onclick=e=>{e.preventDefault();const id=v.dup.id;draft=null;location.hash='bandeja';setTimeout(()=>openOrder(id),0)};
  $('ofSave').disabled=!v.ok;
  $('ofSave').style.opacity=v.ok?'':'.5';
 }
@@ -431,6 +424,7 @@ function diffLines(d){
  const antes=o.it.map(itemTxt).join(', ');
  const desp=validItems(d.it).map(itemTxt).join(', ');
  if(antes!==desp)lines.push(['Productos',antes,desp]);
+ if((o.oc||'')!==(d.oc||''))lines.push(['OC',o.oc||'—',d.oc||'—']);
  if((o.obs||'')!==(d.obs||''))lines.push(['Observación',o.obs||'—',d.obs||'—']);
  if(lines.length===0)lines.push(['Sin cambios en los datos','—','—']);
  return lines;
@@ -445,7 +439,6 @@ function onSaveClick(){
    ${d.id!=null?`<p class="note">Motivo: ${esc(d.motivo)}</p>`:''}
    ${isLate(d)?`<p class="flag t">Se marcará como “Tardío · adenda”.</p>`:''}
    ${editing&&lastValid.pc?`<p class="flag t blk">Se marcará “${esc(PC_TXT)}”.</p>`:''}
-   ${!editing&&lastValid.dupId?`<p class="flag blk">Posible duplicado de #${lastValid.dupId}. Se guardará marcado para que lo revisen.</p>`:''}
    ${(()=>{if(!editing)return '';const st2=estadoTrasEdicion(d._orig.it,validItems(d.it),d.st);if(st2===d.st)return '';
     const por=st2==='Modificado'?'cambió el tipo de producto':st2==='Con faltante'?'queda con menos cantidad que la pedida':'vuelve a revisión del jefe de patio';
     return `<p class="note">El pedido pasará de “${esc(d.st)}” a “<b style="color:${ST[st2]}">${esc(st2)}</b>”: ${esc(por)}.</p>`})()}`,
@@ -454,6 +447,7 @@ function onSaveClick(){
 
 function commitSave(){
  const d=draft,now=getNow();const editing=d.id!=null;
+ const dup=findDuplicate(d);if(dup){toast(`Duplicado de #${dup.id} (${dup.motivo}): no se guardó`);return}   // los duplicados se rechazan (RF-04.2)
  const vi=validItems(d.it).map(i=>[i[0],i[1],i[2]]);
  const late=isLate(d);
  const pc=editing&&(postCorte(d._orig.fecha)||postCorte(d.fecha));   // edición después del corte → adenda (RN-09)
@@ -466,6 +460,7 @@ function commitSave(){
   // si no, Confirmado → Recibido (pedidos.js)
   const st2=estadoTrasEdicion(o.it,vi,o.st),st1=o.st;
   o.cli=d.cli;o.fecha=d.fecha;o.it=vi;o.obs=d.obs;o.st=st2;if(pc)o.postCorte=1;
+  if(d.oc)o.oc=d.oc;else delete o.oc;
   // las cantidades confirmadas (CU-06) ya no corresponden a las líneas editadas
   delete o.cf;delete o.lin;delete o.esp;
   // historial
@@ -473,13 +468,13 @@ function commitSave(){
   lines.forEach(l=>h.unshift([now,`${l[0]}: ${l[1]} → ${l[2]}${pc?' · '+PC_TXT:''}`,quien]));
   if(st2!==st1)h.unshift([now,`Estado: ${st1} → ${st2}`,quien]);
   o._hist=HIST[o.id];
-  limpiarDuplicados();saveOrders();
+  saveOrders();
   draft=null;location.hash='bandeja';setTimeout(()=>{toast(`Pedido #${o.id} actualizado`);openOrder(o.id)},0);
  }else{
   const id=nextId();
-  const o={id,cli:d.cli,ch:d.ch,hr:now,fecha:d.fecha,st:'Recibido',ru:rutaDe(d.cli),it:vi,obs:d.obs,raw:`Ingresado por ${ROLES[S.role].person}${d.obs?'\nNota: '+d.obs:''}`};
+  const o={id,cli:d.cli,ch:d.ch,hr:now,fecha:d.fecha,st:'Recibido',ru:rutaDe(d.cli),it:vi,obs:d.obs,raw:`Ingresado por ${ROLES[S.role].person}${d.oc?'\nN° OC: '+d.oc:''}${d.obs?'\nNota: '+d.obs:''}`};
+  if(d.oc)o.oc=d.oc;
   if(late)o.late=1;
-  const dupId=findDuplicate(d);if(dupId)o.dup=dupId; // se guarda igual, marcado como posible duplicado
   const h=[[now,`Creado (${CH[d.ch].n})`,ROLES[S.role].person]];
   HIST[id]=h;o._hist=h;
   O.push(o);saveOrders();
@@ -489,9 +484,9 @@ function commitSave(){
 
 function dirty(){
  if(!draft)return false;
- if(draft.id==null)return !!(draft.cli||draft.obs||validItems(draft.it).length);
+ if(draft.id==null)return !!(draft.cli||draft.obs||draft.oc||validItems(draft.it).length);
  const o=draft._orig;
- return o.cli!==draft.cli||o.fecha!==draft.fecha||(o.obs||'')!==(draft.obs||'')||
+ return o.cli!==draft.cli||o.fecha!==draft.fecha||(o.obs||'')!==(draft.obs||'')||(o.oc||'')!==(draft.oc||'')||
   JSON.stringify(o.it)!==JSON.stringify(validItems(draft.it))||!!draft.motivo;
 }
 function onCancel(){
@@ -867,7 +862,8 @@ function onMover(id){
 
 // =====================================================================
 // HOJA DE RUTA (CU-11 base · CU-12 adenda · CU-14 despacho · RF-10 · RF-07)
-// Solo rol patio. Acciones por rol: GENERADOR_BASE, EMISOR_ADENDA y DESPACHADOR (data.js).
+// Ven la pantalla asis y patio; cada acción depende del rol actual (S.role), sin duplicar la pantalla
+// (Solemne 2, D2): GENERADOR_BASE (patio: base), EMISOR_ADENDA (asis: adenda), DESPACHADOR (patio: despacho).
 // RN-09: la base se genera después del corte y no se modifica; los cambios van por adenda numerada.
 // RN-10: aquí no se crean ni modifican rutas. RN-03 / RN-08: solo se despacha lo confirmado que está en la hoja.
 // =====================================================================
@@ -889,6 +885,7 @@ function hoja(){
  <div class="filters" id="hjDays">${DIAS.map(d=>`<button type="button" class="chip" data-d="${esc(d.iso)}" aria-pressed="${d.iso===f}">${esc(d.label)}</button>`).join('')}</div>
  <div class="hjbar"><span>${H?`Versión base generada ${esc(H.base.hr)} por ${esc(H.base.autor)} · ${H.adendas.length} ${H.adendas.length===1?'adenda':'adendas'}`:'Sin versión base'}</span>
   ${!H&&S.role===GENERADOR_BASE?`${pastCutoff()?'':'<span class="note">Disponible desde las 16:31</span>'}<button type="button" class="btn" id="hjBase" ${pastCutoff()?'':'disabled style="opacity:.5"'}>Generar versión base</button>`:''}
+  ${!H&&S.role!==GENERADOR_BASE?'<span class="note">La versión base la genera el jefe de patio al corte</span>':''}
   <button type="button" class="chip" id="hjPrint">Imprimir / PDF</button></div>
  ${pend.length?`<div class="flag t blk hjpend"><b>${pend.length} ${pend.length===1?'pedido no entra':'pedidos no entran'} en la versión base</b><br>${pend.map(x=>`#${x.o.id} ${esc(x.o.cli)} · ${esc(x.motivo)}`).join('<br>')}</div>`:''}
  <div class="hjwrap">
@@ -899,6 +896,7 @@ function hoja(){
    <h3>Cambios después del corte</h3>
    ${H?(camb.length?`<ul class="hist">${camb.map(c=>`<li><time>${esc(c.ruta)}</time><span>${esc(c.texto)}</span></li>`).join('')}</ul>`:'<p class="note">Sin cambios pendientes.</p>'):'<p class="note">Se calculan después de generar la versión base.</p>'}
    ${H&&S.role===EMISOR_ADENDA?`<button type="button" class="btn" id="hjAd" ${camb.length?'':'disabled style="opacity:.5"'}>Emitir adenda N°${H.adendas.length+1}</button>`:''}
+   ${H&&S.role!==EMISOR_ADENDA&&camb.length?'<p class="note">La adenda la emite el asistente.</p>':''}
    <h3>Historial de versiones</h3>
    ${H?`<ul class="hist"><li><time>${esc(H.base.hr)}</time><span>Versión base <span class="note">· ${esc(H.base.autor)}</span></span></li>${H.adendas.map(a=>`<li><time>${esc(a.hr)}</time><span>Adenda N°${a.n} · ${a.cambios.length} ${a.cambios.length===1?'cambio':'cambios'} <span class="note">· ${esc(a.autor)}</span></span></li>`).join('')}</ul>`:'<p class="note">Aún no hay versiones.</p>'}
   </aside>
@@ -966,7 +964,7 @@ function onDespachar(id){
  const o=O.find(x=>x.id===id);if(!o||!despachable(o))return;
  openModal(`Despachar pedido #${o.id}`,`<p style="margin-top:0">${esc(o.cli)} · ${esc(o.ru)}</p><p class="note">Queda registrado como Despachado a las ${esc(getNow())}.</p>`,
   'Despachado',()=>{const r=despachar(o.id,ROLES[S.role].person);if(!r.ok){toast(r.error);return}
-   limpiarDuplicados();saveOrders();toast(`Pedido #${o.id} despachado`);hoja()});
+   saveOrders();toast(`Pedido #${o.id} despachado`);hoja()});
 }
 
 // Deshacer un despacho marcado por error (mismo día, con motivo): vuelve a 'Confirmado'.
@@ -981,7 +979,7 @@ function onDeshacer(id){
 function onDespacharRuta(){
  const r=hs.sel,vig=vigente(hs.fecha),L=O.filter(o=>hjPuede(o,r,vig)).sort((a,b)=>a.id-b.id);if(!L.length)return;
  openModal(`Despachar ${r} completa`,`<p style="margin-top:0">Se marcarán como Despachado ${L.length} ${L.length===1?'pedido':'pedidos'}: ${esc(L.map(o=>'#'+o.id).join(', '))}.</p><p class="note">Hora de registro: ${esc(getNow())}.</p>`,
-  'Despachar ruta',()=>{L.forEach(o=>despachar(o.id,ROLES[S.role].person));limpiarDuplicados();saveOrders();
+  'Despachar ruta',()=>{L.forEach(o=>despachar(o.id,ROLES[S.role].person));saveOrders();
    toast(`${r}: ${L.length} ${L.length===1?'pedido despachado':'pedidos despachados'}`);hoja()});
 }
 
@@ -1024,20 +1022,21 @@ function toast(msg){
  toast._t=setTimeout(()=>{t.hidden=true},3200);
 }
 
-// Simulación de ingreso por portal: agrega los 6 pedidos de SIM_PORTAL (3 mañana, 3 pasado) con la
-// hora de la demo y una OC aleatoria de 10 dígitos. Se puede hacer una vez (hasta Reiniciar datos).
-// Si se simula después del corte, los pedidos para mañana quedan "Tardío · adenda".
+// Simulación de ingreso por portal (CU-01 → CU-03): importa los 6 pedidos de SIM_PORTAL (3 mañana, 3 pasado)
+// con la hora de la demo y una OC aleatoria de 10 dígitos (o la fijada en `oc`). Los duplicados (RN-11 o misma
+// OC) NO se guardan: se cuentan aparte. Si se simula después del corte, los de mañana quedan "Tardío · adenda".
+// Se puede hacer una vez (hasta Reiniciar datos). Devuelve {n, m} (importados, duplicados) o null si ya se hizo.
 function simularPortal(){
- if(O.some(o=>o.sim))return 0;
- const hr=getNow(),oc10=()=>String(Math.floor(1e9+Math.random()*9e9));
- SIM_PORTAL.forEach(s=>{const id=nextId(),oc=oc10(),it=s.it.map(i=>[...i]),d={id:null,cli:s.cli,fecha:s.fecha,ch:'portal',oc,it};
-  const o={id,cli:s.cli,ch:'portal',oc,hr,fecha:s.fecha,st:'Recibido',ru:rutaDe(s.cli),it,sim:1,
-   raw:`Archivo: portal_OC_${oc}.xlsx (formato ${s.fmt})\nN° OC: ${oc}\n${it.map(([f,g,n])=>`${prod(f,g)} · ${n} ${unidad(f,g,n)}`).join('\n')}`};
+ if(O.some(o=>o.sim))return null;
+ const hr=getNow(),oc10=()=>String(Math.floor(1e9+Math.random()*9e9));let n=0,m=0;
+ SIM_PORTAL.forEach(s=>{const oc=s.oc||oc10(),it=s.it.map(i=>[...i]),d={id:null,cli:s.cli,fecha:s.fecha,oc,it};
+  if(findDuplicate(d)){m++;return}
+  const id=nextId(),o={id,cli:s.cli,ch:'portal',oc,hr,fecha:s.fecha,st:'Recibido',ru:rutaDe(s.cli),it,sim:1,
+   raw:`Archivo: portal_OC_${oc}.xlsx (formato ${s.fmt})\nN° OC: ${oc}\n${it.map(([f,g,q])=>`${prod(f,g)} · ${q} ${unidad(f,g,q)}`).join('\n')}`};
   if(isLate(d))o.late=1;
-  const dup=findDuplicate(d);if(dup)o.dup=dup;
   HIST[id]=o._hist=[[hr,`Importado desde portal (formato ${s.fmt})`,'Sistema']];
-  O.push(o)});
- saveOrders();return SIM_PORTAL.length;
+  O.push(o);n++});
+ saveOrders();return {n,m};
 }
 
 // Barra de simulación de hora: visible solo dentro de la app (después del login).
@@ -1056,7 +1055,8 @@ function mountDemoClock(){
  $('dcTime').onchange=e=>{setNow(e.target.value);refresh();if(!$('app').hidden)route()};
  $('dcDay').onchange=e=>{setToday(e.target.value);refresh();if(!$('app').hidden)route()};
  const portalBtn=()=>{const y=O.some(o=>o.sim);$('dcPortal').disabled=y;$('dcPortal').style.opacity=y?'.5':'';$('dcPortal').title=y?'Ya se simuló el ingreso (Reiniciar datos para repetir)':''};
- $('dcPortal').onclick=()=>{const n=simularPortal();if(!n)return;portalBtn();toast(`${n} pedidos ingresados por portal · ${getNow()}`);if(!$('app').hidden)route()};
+ $('dcPortal').onclick=()=>{const r=simularPortal();if(!r)return;portalBtn();const pl=(k,a,b)=>`${k} ${k===1?a:b}`;
+  toast(pl(r.n,'pedido importado','pedidos importados')+(r.m?' · '+pl(r.m,'duplicado no se guardó','duplicados no se guardaron'):''));if(!$('app').hidden)route()};
  portalBtn();
  $('dcReset').onclick=()=>{try{localStorage.removeItem(LS_KEY)}catch(e){}resetStock();resetAsig();resetHojas();location.reload()};
  refresh();
