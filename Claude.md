@@ -152,7 +152,11 @@ Ingresar / editar pedido (CU-04)
 - Obligatorios: cliente del catálogo, fecha, al menos una línea con cantidad entera ≥ 1. Al
   editar, motivo obligatorio. Canal de un pedido nuevo: solo manual o teléfono.
 - Tardío (RN-01/02): nuevo, para mañana, guardado después del corte → `late=1`.
-- Edición bloqueada después del corte (el drawer avisa que va por adenda).
+- Edición después del corte (RN-09): se permite; si el pedido es de mañana (`postCorte(fecha)`) el cambio
+  se marca `postCorte=1` y "Cambio post-corte · irá en adenda" en el historial, el formulario y el modal.
+  No hay un botón aparte: la Hoja de ruta detecta el cambio sola (`cambiosPendientes`). Editar un Confirmado
+  que ya está en la base lo devuelve a Recibido y aparece como "sale de la hoja"; conviene reconfirmarlo
+  antes de emitir la adenda, para que salga como un solo cambio.
 - Estado tras editar (pedidos.js `estadoTrasEdicion`):
   - aparece otro tipo de producto (otra familia o grado/calibre) → Modificado
   - mismo producto con menos cantidad, o se quita un producto → Con faltante
@@ -169,6 +173,8 @@ Duplicado (RN-11, regla vigente)
   pedido queda con `dup` y la etiqueta en la Bandeja.
 - La marca se quita sola cuando deja de cumplirse (anulado, despachado, cambió de fecha o ya no
   coincide), con nota "Sistema" en el historial (`limpiarDuplicados`).
+- "No es duplicado" (asistente, drawer de la Bandeja, motivo obligatorio): quita la marca sin anular
+  ni cambiar el estado (`descartarDuplicado`); queda en el historial.
 
 Editar, anular y reprogramar (drawer de la Bandeja, solo asis, motivo obligatorio; el jefe de patio
 ve la Bandeja y el detalle del pedido solo para consulta, sin esos botones)
@@ -248,8 +254,7 @@ Hoja de ruta (CU-11/12/14, solo patio)
   barraganete; corregible todo el día). No hay diferencia pendiente.
 - Adendas: v2 asigna CU-12 al asistente; en el MVP el asistente no ve la Hoja de ruta y la adenda
   la emite el jefe de patio (`EMISOR_ADENDA`).
-- Edición post-corte: el MVP la bloquea; v2 (C4 CP-04, RN-09) espera que el cambio entre por
-  adenda.
+- Edición post-corte: alineada con v2 (C4 CP-04, RN-09); el MVP la permite y el cambio entra por adenda.
 - Corte: alineado con v2 (C4, DEF-01 corregido). `pastCutoff()` usa `>`: a las 16:30 exactas el
   pedido aún entra en la base; es tardío y la base se puede generar desde las 16:31.
 - Arquitectura objetivo FastAPI/PostgreSQL (C3) vs MVP solo frontend.

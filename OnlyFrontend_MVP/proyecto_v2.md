@@ -28,6 +28,6 @@ Verificación: inspección de ERS y fichas con checklist (claro, verificable, at
 9. Diferencias con lo que se definió en el MVP (hilo Frontend_MVP, 8-dic)
 MVP actual: solo HTML/CSS/JS vanilla, sin backend; el C3 describe FastAPI/PostgreSQL como arquitectura objetivo.
 Stock de plátano por familia sin grado (decisión de Gabriel): ya reflejado en RF-06, que dejó de decir «por producto y grado».
-Edición bloqueada post-corte en el MVP vs C4 CP-04 y RN-09, donde el tardío entra en adenda.
+Edición post-corte: el MVP ya la permite y el cambio entra en adenda, como pide C4 CP-04 y RN-09.
 Asistente marca «Acuerdo listo» y el jefe de patio registra sustituto/cantidad: calza con CU-06 4f y con el State de C3.
 Gabriel mencionó que la base la hace el «jefe de despacho», que no es actor en los documentos (pendiente de definir).

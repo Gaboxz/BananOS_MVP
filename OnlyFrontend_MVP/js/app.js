@@ -8,7 +8,7 @@ import { nombreStock, unidadStock, filasStock, getStock, saveStock, asignado, di
 import { cfDe, verificar, planConfirmarTodo } from '../src/api/confirmar.js';
 import { PC_TXT, postCorte, getAsig, setChofer, choferDe, moverPedido, resetAsig } from '../src/api/rutas.js';
 import { SALIDA_MIN, getHoja, armarHoja, pendientes, vigente, cambiosPendientes, despachable, generarBase, emitirAdenda, despachar, deshacerDespacho, resetHojas } from '../src/api/hoja.js';
-import { activo, esDuplicado, limpiarDuplicados, anular, reprogramar, estadoTrasEdicion } from '../src/api/pedidos.js';
+import { activo, esDuplicado, limpiarDuplicados, descartarDuplicado, anular, reprogramar, estadoTrasEdicion } from '../src/api/pedidos.js';
 
 // --- Estado de la interfaz -------------------------------------------
 let S={role:'asis',f:{ch:'todos',st:'todos',ru:'todas',q:'',flag:''},fecha:DEMO_MANANA};
@@ -192,8 +192,7 @@ function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
  // Regla de edición
  let editHTML='';
  if(!activo(o)||S.role!=='asis'){editHTML='';}         // Despachado, Anulado o rol patio (solo consulta): sin botón
- else if(pastCutoff()){editHTML=`<p class="flag t" style="margin-top:12px">Pasado el corte: los cambios se gestionan como adenda.</p>`;}
- else{editHTML=`<button class="btn" id="drEdit" style="margin-top:12px">Editar pedido</button>`;}
+ else{editHTML=`${postCorte(o.fecha)?`<p class="flag t blk">Pasado el corte: el cambio se marca “${esc(PC_TXT)}”.</p>`:''}<button class="btn" id="drEdit" style="margin-top:12px">Editar pedido</button>`;}
  $('drawer').innerHTML=`<button class="x" id="drX" aria-label="Cerrar">×</button>
  <span class="ch"><i style="background:${CH[o.ch].c}"></i>${CH[o.ch].n} · ${o.hr}</span>
  <h2>Pedido #${o.id}</h2><p style="margin:4px 0 0">${esc(o.cli)}</p>
@@ -213,6 +212,7 @@ function openOrder(id){const o=O.find(x=>x.id===id);const h=histDe(o);
   $('drRespTxt').oninput=sync;sync();$('drResp').onclick=()=>onResponder(o,$('drRespTxt').value.trim())}
  $('drawer').querySelectorAll('[data-rep]').forEach(b=>b.onclick=()=>onReprogramar(o,b.dataset.rep));
  if($('drAnu'))$('drAnu').onclick=()=>onAnular(o);
+ if($('drNoDup'))$('drNoDup').onclick=()=>onNoDup(o);
 }
 
 // Reprogramar (día anterior / siguiente) y anular: solo pedidos activos (ni despachados ni anulados).
@@ -222,6 +222,7 @@ function accionesHTML(o){
  return `<div class="formbtns" style="margin-top:12px">
   ${prev?`<button type="button" class="chip" data-rep="${esc(prev)}">← Reprogramar al ${esc(diaCorto(prev))}</button>`:''}
   ${next?`<button type="button" class="chip" data-rep="${esc(next)}">Reprogramar al ${esc(diaCorto(next))} →</button>`:''}
+  ${o.dup?'<button type="button" class="chip" id="drNoDup">No es duplicado</button>':''}
   <button type="button" class="chip" id="drAnu" style="color:var(--red)">Anular pedido</button></div>`;
 }
 // Después de un cambio desde el drawer: limpia duplicados, guarda, repinta la Bandeja y reabre el pedido.
@@ -231,6 +232,13 @@ function onReprogramar(o,fecha){
   <p class="note">El pedido vuelve a “Recibido” en el nuevo día y se debe confirmar de nuevo.</p>`,'Reprogramar',m=>{
   const r=reprogramar(o.id,fecha,ROLES[S.role].person,m);if(!r.ok){toast(r.error);return}
   trasCambio(o,`Pedido #${o.id} reprogramado al ${diaCorto(fecha)}`)});
+}
+// "No es duplicado": el asistente revisó la alerta y la descarta (motivo obligatorio); el pedido sigue igual.
+function onNoDup(o){
+ openMotivo(`No es duplicado · pedido #${o.id}`,`<p style="margin-top:0">${esc(o.cli)} · se quita la marca “Duplicado de #${esc(o.dup)}”.</p>
+  <p class="note">El pedido no se anula ni cambia de estado.</p>`,'Quitar marca',m=>{
+  const r=descartarDuplicado(o.id,ROLES[S.role].person,m);if(!r.ok){toast(r.error);return}
+  trasCambio(o,`Marca de duplicado quitada de #${o.id}`)});
 }
 function onAnular(o){
  openMotivo(`Anular pedido #${o.id}`,`<p style="margin-top:0">${esc(o.cli)} · ${esc(diaCorto(o.fecha))}</p>
@@ -377,7 +385,9 @@ function validateDraft(d){
  const uniPina=vi.reduce((a,i)=>a+(i[0]==='pina'?medida(i[0],i[1],i[2]).valor:0),0);
  // al editar sin cambiar cliente se muestra la ruta actual del pedido (puede venir reasignada en CU-10)
  const ruta=d.id!=null&&d._orig&&d.cli===d._orig.cli?d.ru:rutaDe(d.cli);
- return {ok:errors.length===0,errors,dupId,late:isLate(d),cant,kgTotal,uniPina,ruta};
+ // editar un pedido de mañana después del corte: el cambio se marca y entra en la próxima adenda (RN-09)
+ const pc=d.id!=null&&!!d._orig&&(postCorte(d._orig.fecha)||postCorte(d.fecha));
+ return {ok:errors.length===0,errors,dupId,late:isLate(d),pc,cant,kgTotal,uniPina,ruta};
 }
 
 // Sincroniza el DOM con el borrador y pinta el panel de validación.
@@ -390,6 +400,7 @@ function syncAndValidate(){
   <h3>Validación</h3>
   ${dupLink}
   ${v.late?`<p class="flag t">Tardío: se guardará marcado “Tardío · adenda”.</p>`:''}
+  ${v.pc?`<p class="flag t blk">${esc(PC_TXT)}: el cambio entrará en la próxima adenda de la hoja de ruta.</p>`:''}
   ${errs.length?`<ul class="vlist">${errs.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:`<p class="note" style="color:var(--leaf)">Todo listo para guardar.</p>`}
   <h3>Resumen</h3>
   <dl class="kv">
@@ -433,6 +444,7 @@ function onSaveClick(){
   `<table class="difftbl"><thead><tr><th>Campo</th><th>Antes</th><th>Después</th></tr></thead><tbody>${lines.map(l=>`<tr><td>${esc(l[0])}</td><td class="mut">${esc(l[1])}</td><td><b>${esc(l[2])}</b></td></tr>`).join('')}</tbody></table>
    ${d.id!=null?`<p class="note">Motivo: ${esc(d.motivo)}</p>`:''}
    ${isLate(d)?`<p class="flag t">Se marcará como “Tardío · adenda”.</p>`:''}
+   ${editing&&lastValid.pc?`<p class="flag t blk">Se marcará “${esc(PC_TXT)}”.</p>`:''}
    ${!editing&&lastValid.dupId?`<p class="flag blk">Posible duplicado de #${lastValid.dupId}. Se guardará marcado para que lo revisen.</p>`:''}
    ${(()=>{if(!editing)return '';const st2=estadoTrasEdicion(d._orig.it,validItems(d.it),d.st);if(st2===d.st)return '';
     const por=st2==='Modificado'?'cambió el tipo de producto':st2==='Con faltante'?'queda con menos cantidad que la pedida':'vuelve a revisión del jefe de patio';
@@ -444,6 +456,7 @@ function commitSave(){
  const d=draft,now=getNow();const editing=d.id!=null;
  const vi=validItems(d.it).map(i=>[i[0],i[1],i[2]]);
  const late=isLate(d);
+ const pc=editing&&(postCorte(d._orig.fecha)||postCorte(d.fecha));   // edición después del corte → adenda (RN-09)
  if(editing){
   const o=O.find(x=>x.id===d.id);
   const lines=diffLines(d);
@@ -452,12 +465,12 @@ function commitSave(){
   // estado tras la edición: otro tipo de producto → Modificado; menos cantidad → Con faltante;
   // si no, Confirmado → Recibido (pedidos.js)
   const st2=estadoTrasEdicion(o.it,vi,o.st),st1=o.st;
-  o.cli=d.cli;o.fecha=d.fecha;o.it=vi;o.obs=d.obs;o.st=st2;
+  o.cli=d.cli;o.fecha=d.fecha;o.it=vi;o.obs=d.obs;o.st=st2;if(pc)o.postCorte=1;
   // las cantidades confirmadas (CU-06) ya no corresponden a las líneas editadas
   delete o.cf;delete o.lin;delete o.esp;
   // historial
   const h=HIST[o.id]||(HIST[o.id]=histDe(o)),quien=ROLES[S.role].person+(d.motivo?` · ${d.motivo}`:'');
-  lines.forEach(l=>h.unshift([now,`${l[0]}: ${l[1]} → ${l[2]}`,quien]));
+  lines.forEach(l=>h.unshift([now,`${l[0]}: ${l[1]} → ${l[2]}${pc?' · '+PC_TXT:''}`,quien]));
   if(st2!==st1)h.unshift([now,`Estado: ${st1} → ${st2}`,quien]);
   o._hist=HIST[o.id];
   limpiarDuplicados();saveOrders();

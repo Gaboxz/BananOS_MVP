@@ -41,6 +41,16 @@ function limpiarDuplicados(){
  return n;
 }
 
+// "No es duplicado": quita la marca de un pedido sin anularlo (motivo obligatorio, queda en el historial).
+function descartarDuplicado(id,autor,motivo){
+ const o=O.find(x=>x.id===id),m=String(motivo||'').trim();
+ if(!o||!o.dup)return {ok:false,error:'El pedido no está marcado como duplicado.'};
+ if(!m)return {ok:false,error:'El motivo es obligatorio.'};
+ const ref=o.dup;delete o.dup;
+ histAdd(o,`No es duplicado de #${ref}: se quita la marca`,`${autor} · ${m}`);
+ return {ok:true,o};
+}
+
 // Anular un pedido (motivo obligatorio). No se anula lo despachado ni lo ya anulado.
 function anular(id,autor,motivo){
  const o=O.find(x=>x.id===id),m=String(motivo||'').trim();
@@ -77,4 +87,4 @@ function estadoTrasEdicion(antes,despues,st){
  return st==='Confirmado'?'Recibido':st;
 }
 
-export { activo, esDuplicado, limpiarDuplicados, anular, reprogramar, estadoTrasEdicion };
+export { activo, esDuplicado, limpiarDuplicados, descartarDuplicado, anular, reprogramar, estadoTrasEdicion };

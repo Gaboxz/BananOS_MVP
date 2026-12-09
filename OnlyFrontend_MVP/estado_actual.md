@@ -48,11 +48,11 @@ Cómo se llega a cada uno:
 **Corte y tardíos**
 - Corte a las 16:30: el pedido de las 16:30 exactas entra en la base; es tardío desde las 16:31.
 - Un pedido nuevo para mañana ingresado después del corte queda marcado "Tardío · adenda".
-- Después del corte no se edita un pedido; los cambios van por adenda.
+- Después del corte el asistente sí puede editar un pedido de mañana: el cambio queda marcado "Cambio post-corte · irá en adenda" y el jefe de patio lo ve en "Cambios después del corte" de la Hoja de ruta.
 
 **Duplicados** (solo alerta, nunca bloquea)
 - Mismo cliente, activo, con portal o correo de por medio, y misma OC, o misma fecha con una línea igual en producto, grado y cantidad.
-- La marca "Duplicado de #…" se quita sola cuando deja de cumplirse.
+- La marca "Duplicado de #…" se quita sola cuando deja de cumplirse, o a mano con "No es duplicado" (asistente, con motivo).
 
 **Stock**
 - Plátano por familia (extra, granel, dedos) sin grado; piña por calibre; barraganete.
@@ -99,12 +99,9 @@ Cómo se llega a cada uno:
 - El duplicado solo alerta; v2 (RF-04.2) dice que se rechaza.
 - Hay estados y acciones que v2 no contempla: Anulado, reprogramar, deshacer despacho, y Confirmado → Recibido / Modificado / Con faltante al editar.
 - La adenda la emite el jefe de patio, porque el asistente no ve la Hoja de ruta (v2 se la asigna al asistente).
-- Después del corte no se puede editar; v2 (C4, RN-09) espera que el cambio entre por adenda.
 - Es solo frontend; la arquitectura objetivo es FastAPI + PostgreSQL.
 
 ## 10. Pendiente o por decidir
-- Editar o corregir un pedido después del corte para que entre como adenda (hoy solo se puede mover de ruta o ingresar uno tardío).
-- Resolver explícitamente un duplicado ("No es duplicado") sin anular.
 - Estados posteriores al despacho (entregado, entrega parcial, rechazado) si entran al MVP.
 - Importación real de portal, correo y WhatsApp: hoy solo existen en los datos de ejemplo y en la simulación de portal.
 - Deuda menor: código antiguo con valores sin escapar en algunos textos; clientes referenciados por nombre y no por id.
